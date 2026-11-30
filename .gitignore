@@ -1,8 +1,34 @@
-node_modules/
-config/
-data/
-logs/
-*.log
 .env
+.env.*
+!.env.example
+
+# Local configuration and guild/user-specific runtime state
+config/*.json
+!config/*.example.json
+data/*
+!data/.gitkeep
+
+# Local artwork and other personalized assets
+assets/*
+!assets/.gitkeep
+
+# Local sounds
+sounds/*
+!sounds/.gitkeep
+
+# Dependencies
+node_modules/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+
+# OS/editor files
 .DS_Store
 Thumbs.db
+.idea/
+
+# Generated output (if applicable)
+coverage/
+dist/
