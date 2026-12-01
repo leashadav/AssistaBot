@@ -58,7 +58,8 @@ async function main() {
                     readyState,
                     username: bot.config.twitch_username || bot.config.username || null,
                     configuredChannels,
-                    joinedChannels
+                    joinedChannels,
+                    paypal: bot.paypalMonitor?.getStatus() || null
                 }));
                 return;
             }

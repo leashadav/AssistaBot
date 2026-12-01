@@ -299,21 +299,32 @@ const donationServer = http.createServer((req, res) => {
       try {
         JSON.parse(body); // validate payload, contents not used for the generic message
         // Send a generic thank-you notification to all guilds with a configured PayPal donation channel
+        let configuredGuilds = 0;
+        let guildsNotified = 0;
         for (const [guildId] of client.guilds.cache) {
           try {
             const settings = guildSettings.getSettings(guildId);
             const channelId = settings.paypalDonationChannelId;
             if (!channelId) continue;
+            configuredGuilds++;
             const channel = await client.channels.fetch(channelId);
-            if (channel?.send) {
-              await channel.send('🎉 Thank you for helping support via PayPal! Your generosity is greatly appreciated.');
-            }
+            if (!channel?.send) throw new Error('Configured channel is unavailable or cannot send messages.');
+            await channel.send('🎉 Thank you for helping support via PayPal! Your generosity is greatly appreciated.');
+            guildsNotified++;
           } catch (err) {
             console.error(`Failed to send PayPal donation notification to guild ${guildId}:`, err.message);
           }
         }
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: true }));
+        const success = guildsNotified > 0;
+        res.writeHead(success ? 200 : 503, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          success,
+          configuredGuilds,
+          guildsNotified,
+          error: success ? undefined : configuredGuilds === 0
+            ? 'No Discord servers have a PayPal donation channel configured.'
+            : 'No configured Discord donation channel could be notified.'
+        }));
       } catch (error) {
         console.error('Error processing PayPal donation notification:', error.message);
         res.writeHead(500, { 'Content-Type': 'application/json' });
