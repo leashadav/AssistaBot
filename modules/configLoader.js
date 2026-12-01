@@ -95,22 +95,36 @@ class ConfigLoader {
   }
 
   persistEnvironmentVariable(name, value) {
-    if (!Object.prototype.hasOwnProperty.call(this.dotEnvValues, name)) {
-      return false;
-    }
-    if (/[\r\n]/.test(value)) {
-      throw new Error(`Environment variable ${name} cannot contain a newline`);
+    return this.persistEnvironmentVariables({ [name]: value });
+  }
+
+  persistEnvironmentVariables(values) {
+    const entries = Object.entries(values);
+    if (entries.length === 0) return true;
+
+    for (const [name, value] of entries) {
+      if (!Object.prototype.hasOwnProperty.call(this.dotEnvValues, name)) return false;
+      if (typeof value !== 'string' || /[\r\n]/.test(value)) {
+        throw new Error(`Environment variable ${name} must be a single-line string`);
+      }
     }
 
     const contents = fs.readFileSync(this.envPath, 'utf8');
-    const entry = `${name}=${JSON.stringify(value)}`;
-    const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const variableLine = new RegExp(`^[ \\t]*${escapedName}[ \\t]*=.*$`, 'm');
-    const updated = variableLine.test(contents)
-      ? contents.replace(variableLine, entry)
-      : `${contents}${contents.endsWith('\n') || contents.length === 0 ? '' : '\n'}${entry}\n`;
+    let updated = contents;
+    for (const [name, value] of entries) {
+      const entry = `${name}=${JSON.stringify(value)}`;
+      const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const variableLine = new RegExp(`^[ \\t]*${escapedName}[ \\t]*=.*$`, 'm');
+      updated = variableLine.test(updated)
+        ? updated.replace(variableLine, entry)
+        : `${updated}${updated.endsWith('\n') || updated.length === 0 ? '' : '\n'}${entry}\n`;
+    }
+
     fs.writeFileSync(this.envPath, updated, 'utf8');
-    this.dotEnvValues[name] = value;
+    for (const [name, value] of entries) {
+      this.dotEnvValues[name] = value;
+      process.env[name] = value;
+    }
     return true;
   }
 

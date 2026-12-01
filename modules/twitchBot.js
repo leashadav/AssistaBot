@@ -401,6 +401,60 @@ class TwitchBot {
         }
     }
 
+    async sendBuiltInShoutout(channelName, targetLogin) {
+        if (!this.api?.users?.getUserByName) {
+            throw new Error('Twitch API client is not configured.');
+        }
+
+        const [source, target] = await Promise.all([
+            this.api.users.getUserByName(channelName),
+            this.api.users.getUserByName(targetLogin)
+        ]);
+        if (!source) throw new Error(`Could not resolve Twitch channel "${channelName}".`);
+        if (!target) throw new Error(`Could not resolve Twitch user "${targetLogin}".`);
+        if (source.id === target.id) return false;
+
+        const broadcasterId = String(this.config.twitch_channel_id || '');
+        if (!broadcasterId || !this.config.twitch_client_id) {
+            throw new Error('Twitch broadcaster ID and client ID are required.');
+        }
+
+        const sendShoutout = (token) => axios.post(
+            'https://api.twitch.tv/helix/chat/shoutouts',
+            null,
+            {
+                params: {
+                    from_broadcaster_id: source.id,
+                    to_broadcaster_id: target.id,
+                    moderator_id: broadcasterId
+                },
+                headers: {
+                    'Client-Id': this.config.twitch_client_id,
+                    Authorization: `Bearer ${token}`
+                }
+            }
+        );
+
+        const refreshToken = this.config.twitch_broadcaster_refresh_token;
+        let accessToken = this.broadcasterAccessToken;
+        if (!accessToken && refreshToken) {
+            accessToken = await this.refreshBroadcasterAccessToken();
+        }
+        if (!accessToken) {
+            throw new Error('Broadcaster OAuth credentials are not configured.');
+        }
+
+        try {
+            await sendShoutout(accessToken);
+        } catch (error) {
+            if (error.response?.status !== 401 || !refreshToken) throw error;
+            accessToken = await this.refreshBroadcasterAccessToken();
+            await sendShoutout(accessToken);
+        }
+
+        return true;
+    }
+
     async startFollowMonitoring(socketUrl = this.config.twitch_eventsub_websocket_url || 'wss://eventsub.wss.twitch.tv/ws', isReconnect = false) {
         if (this.eventSubStarting) {
             return;
@@ -604,9 +658,11 @@ class TwitchBot {
 
     isConfiguredTwitchChannel(channel) {
         const normalizedChannel = String(channel || '').trim().replace(/^#/, '').toLowerCase();
+        const configuredChannels = Array.isArray(this.config.twitch_channel)
+            ? this.config.twitch_channel
+            : (Array.isArray(this.config.channels) ? this.config.channels : []);
         return Boolean(normalizedChannel)
-            && Array.isArray(this.config.twitch_channel)
-            && this.config.twitch_channel.some((configuredChannel) =>
+            && configuredChannels.some((configuredChannel) =>
                 String(configuredChannel || '').trim().replace(/^#/, '').toLowerCase() === normalizedChannel);
     }
 
@@ -631,6 +687,8 @@ class TwitchBot {
         if (broadcasterNames.includes(normalizedUsername) || ownBotNames.includes(normalizedUsername)) {
             return true;
         }
+
+        if (twitchGreetings.isIgnored(normalizedUsername)) return true;
 
         if (userstate?.badges?.bot === '1' || userstate?.badges?.bot) return true;
         if (String(userstate?.['user-type'] || '').toLowerCase() === 'bot') return true;
@@ -857,7 +915,16 @@ class TwitchBot {
         if (botNames.some(name => lowerMessage.includes(`hi ${name}`)
             || lowerMessage.includes(`hi the${name}`)
             || lowerMessage.includes(`@${name}`)
-            || lowerMessage.includes(`@the${name}`))) {
+            || lowerMessage.includes(`@the${name}`)
+            || lowerMessage.includes(`hello ${name}`)
+            || lowerMessage.includes(`hello the${name}`))) {
+            try {
+                await this.say(channel, `Hi ${userstate['display-name'] || userstate.username}!`);
+            } catch (_) { /* ignore send error */ }
+            return;
+        }
+        // Also respond to "hello bot" or "hi bot" (just "bot" without the full name)
+        if (lowerMessage.includes('hello bot') || lowerMessage.includes('hi bot')) {
             try {
                 await this.say(channel, `Hi ${userstate['display-name'] || userstate.username}!`);
             } catch (_) { /* ignore send error */ }
@@ -869,6 +936,47 @@ class TwitchBot {
         const parts = message.slice(1).trim().split(/\s+/);
         const cmd = (parts.shift() || '').toLowerCase();
         const args = parts;
+
+        if (cmd === 'greetignore') {
+            if (!this.isConfiguredTwitchChannel(channel)) return;
+
+            const channelName = channel.replace(/^#/, '').toLowerCase();
+            const isBroadcaster = userstate.badges?.broadcaster === '1'
+                || String(userstate.username || '').toLowerCase() === channelName;
+            const isMod = userstate.mod === true || userstate.mod === '1';
+            if (!isBroadcaster && !isMod) {
+                await this.say(channel, `@${userstate.username || 'user'}, only the broadcaster and moderators can manage greeting ignores.`);
+                return;
+            }
+
+            const action = (args[0] || '').toLowerCase();
+            const targetUser = String(args[1] || '').trim().replace(/^@/, '').toLowerCase();
+            if (action === 'list') {
+                const ignoredUsers = twitchGreetings.getIgnoredUsers();
+                await this.say(channel, ignoredUsers.length
+                    ? `Greeting ignores: ${ignoredUsers.map(username => `@${username}`).join(', ')}`
+                    : 'There are no users on the greeting ignore list.');
+                return;
+            }
+
+            if ((action !== 'add' && action !== 'remove') || !/^[a-z0-9_]{1,25}$/.test(targetUser)) {
+                await this.say(channel, 'Usage: !greetignore add <username>, !greetignore remove <username>, or !greetignore list');
+                return;
+            }
+
+            const result = action === 'add'
+                ? twitchGreetings.addIgnoredUser(targetUser)
+                : twitchGreetings.removeIgnoredUser(targetUser);
+            const response = {
+                added: `@${targetUser} will no longer be greeted.`,
+                exists: `@${targetUser} is already on the greeting ignore list.`,
+                removed: `@${targetUser} will be greeted again if they return.`,
+                not_found: `@${targetUser} is not on the greeting ignore list.`,
+                error: 'I could not save the greeting ignore list. Check the Twitch bot logs.'
+            }[result];
+            await this.say(channel, response);
+            return;
+        }
 
         if (cmd === 'botcommands') {
             const url = commandDirectory.getPublicUrl();
@@ -941,6 +1049,23 @@ class TwitchBot {
                 } catch (_) { /* ignore send error */ }
             }
             return;
+        }
+
+        const isBroadcaster = userstate.badges?.broadcaster === '1'
+            || String(userstate.username || '').toLowerCase() === channel.replace(/^#/, '').toLowerCase();
+        const isMod = userstate.mod === true || userstate.mod === '1';
+        if ((cmd === 'so' || cmd === 'shoutout') && targetUser && (isBroadcaster || isMod)) {
+            try {
+                await this.sendBuiltInShoutout(
+                    channel.replace(/^#/, '').toLowerCase(),
+                    targetUser.toLowerCase()
+                );
+            } catch (error) {
+                console.error(
+                    '[Twitch] Built-in shoutout failed (requires moderator:manage:shoutouts):',
+                    error.response?.data?.message || error.message
+                );
+            }
         }
 
         // Process command with full Twitch context

@@ -4,10 +4,15 @@ const path = require('path');
 const DATA_PATH = path.join(__dirname, '..', 'data', 'twitch_greetings.json');
 const COOLDOWN_MS = 8 * 60 * 60 * 1000;
 
+function normalizeUsername(username) {
+  return String(username || '').trim().replace(/^@/, '').toLowerCase();
+}
+
 class TwitchGreetings {
   constructor() {
     this.streamId = null;
     this.greetedUsers = new Map();
+    this.ignoredUsers = new Set();
     this.load();
   }
 
@@ -16,6 +21,11 @@ class TwitchGreetings {
       if (!fs.existsSync(DATA_PATH)) return;
       const data = JSON.parse(fs.readFileSync(DATA_PATH, 'utf8'));
       this.streamId = typeof data.streamId === 'string' ? data.streamId : null;
+      this.ignoredUsers = new Set(
+        (Array.isArray(data.ignoredUsers) ? data.ignoredUsers : [])
+          .map(normalizeUsername)
+          .filter(username => /^[a-z0-9_]{1,25}$/.test(username))
+      );
       if (data.greetedAt && typeof data.greetedAt === 'object' && !Array.isArray(data.greetedAt)) {
         this.greetedUsers = new Map(
           Object.entries(data.greetedAt)
@@ -40,11 +50,46 @@ class TwitchGreetings {
       fs.writeFileSync(DATA_PATH, JSON.stringify({
         streamId: this.streamId,
         greetedUsers: Array.from(this.greetedUsers.keys()),
-        greetedAt: Object.fromEntries(this.greetedUsers)
+        greetedAt: Object.fromEntries(this.greetedUsers),
+        ignoredUsers: Array.from(this.ignoredUsers)
       }, null, 2));
+      return true;
     } catch (error) {
       console.error('[Twitch Greetings] Failed to save greeting state:', error.message);
+      return false;
     }
+  }
+
+  isIgnored(username) {
+    return this.ignoredUsers.has(normalizeUsername(username));
+  }
+
+  addIgnoredUser(username) {
+    const normalizedUsername = normalizeUsername(username);
+    if (this.ignoredUsers.has(normalizedUsername)) return 'exists';
+
+    this.ignoredUsers.add(normalizedUsername);
+    if (!this.save()) {
+      this.ignoredUsers.delete(normalizedUsername);
+      return 'error';
+    }
+    return 'added';
+  }
+
+  removeIgnoredUser(username) {
+    const normalizedUsername = normalizeUsername(username);
+    if (!this.ignoredUsers.has(normalizedUsername)) return 'not_found';
+
+    this.ignoredUsers.delete(normalizedUsername);
+    if (!this.save()) {
+      this.ignoredUsers.add(normalizedUsername);
+      return 'error';
+    }
+    return 'removed';
+  }
+
+  getIgnoredUsers() {
+    return Array.from(this.ignoredUsers);
   }
 
   setStream(streamId) {

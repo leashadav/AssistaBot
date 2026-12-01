@@ -20,6 +20,10 @@ class PayPalMonitor {
         this.isStreaming = false;
         this.streamStartTime = null;
         this.interval = null; // Will be set when streaming starts
+        this.lastCheckAt = null;
+        this.lastSuccessfulCheckAt = null;
+        this.lastCheckError = null;
+        this.lastTransactionsReturned = 0;
         
         // Create data directory if it doesn't exist
         if (!fs.existsSync(path.dirname(this.transactionsFile))) {
@@ -88,8 +92,10 @@ class PayPalMonitor {
             return;
         }
 
+        this.lastCheckAt = new Date().toISOString();
         const accessToken = await this.getAccessToken();
         if (!accessToken) {
+            this.lastCheckError = 'Unable to get PayPal access token.';
             console.error('Failed to get PayPal access token');
             return;
         }
@@ -137,6 +143,9 @@ class PayPalMonitor {
             const responseData = response.data;
             const newTransactions = responseData.transaction_details || [];
             const newDonations = [];
+            this.lastSuccessfulCheckAt = new Date().toISOString();
+            this.lastCheckError = null;
+            this.lastTransactionsReturned = newTransactions.length;
 
             for (const tx of newTransactions) {
                 try {
@@ -176,6 +185,7 @@ class PayPalMonitor {
             }
 
             if (newDonations.length > 0) {
+                console.info(`[PayPal] Found ${newDonations.length} new donation(s) in ${newTransactions.length} transaction record(s).`);
                 this.saveTransactions();
 
                 for (const donation of newDonations) {
@@ -185,13 +195,28 @@ class PayPalMonitor {
                         console.error('Error announcing donation:', announceError);
                     }
                 }
+            } else {
+                console.info(`[PayPal] Check succeeded: ${newTransactions.length} transaction record(s), no new donations.`);
             }
 
             this.lastCheck = reportEndDate;
 
         } catch (error) {
+            this.lastCheckError = error.response?.data?.message || error.message;
             console.error('Error checking PayPal transactions:', error.response?.data || error.message);
         }
+    }
+
+    getStatus() {
+        return {
+            credentialsConfigured: Boolean(this.config.clientId && this.config.secret),
+            isStreaming: this.isStreaming,
+            pollingActive: Boolean(this.interval),
+            lastCheckAt: this.lastCheckAt,
+            lastSuccessfulCheckAt: this.lastSuccessfulCheckAt,
+            lastTransactionsReturned: this.lastTransactionsReturned,
+            lastCheckError: this.lastCheckError
+        };
     }
 
     async announceDonation(donation) {
@@ -211,10 +236,16 @@ class PayPalMonitor {
             let alertForwarded = false;
             try {
                 const alertServerUrl = alertServerConfig.baseUrl;
-                await axios.post(`${alertServerUrl}/api/donation`, donationData, { timeout: 5000 });
+                const response = await axios.post(`${alertServerUrl}/api/donation`, donationData, { timeout: 5000 });
                 alertForwarded = true;
+                const clientsNotified = Number(response.data?.clientsNotified) || 0;
+                if (clientsNotified === 0) {
+                    console.warn('[PayPal] Donation reached the alert server, but no stream overlay clients were connected.');
+                } else {
+                    console.info(`[PayPal] Donation alert sent to ${clientsNotified} stream overlay client(s).`);
+                }
             } catch (error) {
-                console.error('Error forwarding donation to alert server:', error.message);
+                console.error('Error forwarding donation to alert server:', error.response?.data?.error || error.message);
             }
 
             if (!alertForwarded && typeof triggerDonationAlert === 'function') {
@@ -260,9 +291,14 @@ class PayPalMonitor {
             try {
                 const discordBotPort = process.env.DISCORD_BOT_PORT || 3004;
                 const discordBotUrl = `http://127.0.0.1:${discordBotPort}`;
-                await axios.post(`${discordBotUrl}/api/paypal-donation`, donationData, { timeout: 5000 });
+                const response = await axios.post(`${discordBotUrl}/api/paypal-donation`, donationData, { timeout: 5000 });
+                const guildsNotified = Number(response.data?.guildsNotified) || 0;
+                if (!response.data?.success || guildsNotified === 0) {
+                    throw new Error(response.data?.error || 'No Discord donation channels were notified.');
+                }
+                console.info(`[PayPal] Discord donation message sent to ${guildsNotified} server(s).`);
             } catch (error) {
-                console.error('Error notifying Discord of PayPal donation:', error.message);
+                console.error('Error notifying Discord of PayPal donation:', error.response?.data?.error || error.message);
             }
 
             if (branding.donationSound) {
@@ -286,6 +322,7 @@ class PayPalMonitor {
         this.isStreaming = isStreaming;
 
         if (isStreaming && !wasStreaming) {
+            console.info('[PayPal] Starting transaction polling while Twitch is live.');
             this.streamStartTime = new Date();
             this.lastCheck = this.streamStartTime;
 
@@ -297,6 +334,7 @@ class PayPalMonitor {
                 console.error('Initial PayPal transaction check failed:', error);
             });
         } else if (!isStreaming && wasStreaming) {
+            console.info('[PayPal] Stopping transaction polling because Twitch is offline.');
             this.streamStartTime = null;
 
             if (this.interval) {
