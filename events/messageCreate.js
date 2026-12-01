@@ -8,6 +8,7 @@ const urlFetcher = require('../modules/urlFetcher');
 const guildSettings = require('../modules/guildSettings');
 const amazonAffiliate = require('../modules/amazonAffiliate');
 const walmartAffiliate = require('../modules/walmartAffiliate');
+const twitchShoutouts = require('../modules/twitchShoutouts');
 const DEBUG = /^(1|true)$/i.test(String(process.env.ASSISTABOT_DEBUG || ''));
 const path = require('path');
 const fs = require('fs');
@@ -186,7 +187,13 @@ module.exports = {
     if (botNames.some(name => lowerContent.includes(`hi ${name}`)
       || lowerContent.includes(`hi the${name}`)
       || lowerContent.includes(`@${name}`)
-      || lowerContent.includes(`@the${name}`))) {
+      || lowerContent.includes(`@the${name}`)
+      || lowerContent.includes(`hello ${name}`)
+      || lowerContent.includes(`hello the${name}`))) {
+      return message.reply(`Hi ${message.author.username}!`);
+    }
+    // Also respond to "hello bot" or "hi bot" (just "bot" without the full name)
+    if (lowerContent.includes('hello bot') || lowerContent.includes('hi bot')) {
       return message.reply(`Hi ${message.author.username}!`);
     }
 
@@ -436,6 +443,22 @@ module.exports = {
         .replace(/\{tousername\}/g, targetUser ? targetUser.username : message.author.username)
         .replace(/\{tousertag\}/g, targetUser ? targetUser.username : message.author.username)
         .replace(/\{touserid\}/g, targetUser ? targetUser.id : message.author.id);
+
+      if (resp.includes('{game}') || resp.includes('{todisplayname}')) {
+        const login = (targetUser?.username || args[0] || message.author.username)
+          .replace(/[<@!>]/g, '')
+          .toLowerCase();
+        let userInfo = null;
+        try {
+          if (login) userInfo = await twitchShoutouts.getUserInfo(login);
+        } catch (error) {
+          console.error('[Discord] Failed to resolve shoutout target:', error?.message || error);
+        }
+
+        resp = resp
+          .replace(/\{todisplayname\}/gi, userInfo?.display_name || userInfo?.displayName || targetUser?.username || login || 'Unknown')
+          .replace(/\{game\}/g, userInfo?.game_name || userInfo?.title || 'Unknown');
+      }
 
       // {rand:min-max} or {rand:min,max} => random int in inclusive range
       resp = resp.replace(/\{rand:(-?\d+)[-,: ]+(-?\d+)\}/g, (m, a, b) => {
