@@ -1,0 +1,15 @@
+{
+  "botName": "AssistaBot",
+  "botDescription": "An attempt at a bot by Shadav.",
+  "creatorName": "Shadav",
+  "creatorId": "460291964248522753",
+  "supportServerUrl": "https://discord.gg/Dgw8TUhwep",
+  "infoFooterText": "Made with lots of cursing",
+  "statusText": "Using a fire extinguisher on Shadav's brain",
+  "birthdayEmoji": "🎂",
+  "birthdayCommandEmoji": "🎂",
+  "shutdownEmoji": "👋",
+  "boosterImage": "",
+  "donationSound": "",
+  "boosterContinuedDefaultMessage": "Big thanks to {mention} for continuing to boost us—boost #{personalBoostCount}! We’re now at {boostCount} boosts and {tier}, helping the community grow!"
+}
