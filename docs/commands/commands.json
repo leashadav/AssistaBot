@@ -1,0 +1,416 @@
+{
+  "twitchOnly": [
+    {
+      "name": "ad",
+      "aliases": [
+        "ads"
+      ],
+      "description": "Start a Twitch ad break, when the channel is eligible."
+    },
+    {
+      "name": "pimpmeout",
+      "description": "Add yourself to the automatic shoutout list."
+    },
+    {
+      "name": "song",
+      "description": "Show the song currently playing on YouTube."
+    },
+    {
+      "name": "testvoice",
+      "description": "Test stream voice announcements while live (broadcaster only)."
+    }
+  ],
+  "discordOnly": [
+    {
+      "name": "addcom",
+      "aliases": [
+        "addcommand"
+      ],
+      "usage": "!addcom <name> <response>",
+      "description": "Add a server custom command (Manage Server required)."
+    },
+    {
+      "name": "cominfo",
+      "usage": "!cominfo <name>",
+      "description": "Show the response, cooldown, and access settings for a custom command."
+    },
+    {
+      "name": "coms",
+      "aliases": [
+        "commands"
+      ],
+      "description": "List built-in and custom prefix commands available in this server."
+    },
+    {
+      "name": "delcom",
+      "aliases": [
+        "delcommand",
+        "removecom"
+      ],
+      "usage": "!delcom <name>",
+      "description": "Remove a server custom command (Manage Server required)."
+    },
+    {
+      "name": "reloadcom",
+      "aliases": [
+        "reloadcoms"
+      ],
+      "description": "Reload custom and global commands (bot owner only)."
+    },
+    {
+      "name": "setcom",
+      "usage": "!setcom <name> <cooldown|perm|roles> <value>",
+      "description": "Change a custom command’s cooldown or access settings (Manage Server required)."
+    },
+    {
+      "name": "testfetch",
+      "usage": "!testfetch <url>",
+      "description": "Fetch and display a text preview from a URL (bot owner only)."
+    }
+  ],
+  "both": [
+    {
+      "name": "8ball",
+      "aliases": [
+        "magicball",
+        "magic8ball",
+        "eightball"
+      ],
+      "description": "Get a random magic 8-ball answer."
+    },
+    {
+      "name": "advice",
+      "aliases": [],
+      "description": "Get a random piece of advice."
+    },
+    {
+      "name": "bagel",
+      "aliases": [],
+      "description": "Throws a random bagel at another user."
+    },
+    {
+      "name": "bageltoppings",
+      "aliases": [],
+      "description": "Gives someone a bagel with random toppings."
+    },
+    {
+      "name": "beer",
+      "aliases": [
+        "beers"
+      ],
+      "description": "Buys another user a beer."
+    },
+    {
+      "name": "belt",
+      "aliases": [],
+      "description": "Shows info about Lithia Vey's belt merch with a Ko-fi link."
+    },
+    {
+      "name": "botcommands",
+      "description": "Get a link to the built-in bot command directory."
+    },
+    {
+      "name": "brain",
+      "aliases": [],
+      "description": "Shows a random percentage of how much someone's brain is working."
+    },
+    {
+      "name": "breakfast",
+      "aliases": [],
+      "description": "Gives someone a random breakfast meal with sides and drinks."
+    },
+    {
+      "name": "cappuccino",
+      "aliases": [
+        "cappachino"
+      ],
+      "description": "Buys someone a cup of cappuccino."
+    },
+    {
+      "name": "coffee",
+      "aliases": [],
+      "description": "Buys someone a cup of coffee."
+    },
+    {
+      "name": "coinflip",
+      "aliases": [],
+      "description": "Flips a coin and shows heads or tails."
+    },
+    {
+      "name": "collab",
+      "aliases": [],
+      "description": "Shows today's collab streamers (Deyphid & Yun) with links."
+    },
+    {
+      "name": "cuddle",
+      "aliases": [
+        "cuddles",
+        "cuddling"
+      ],
+      "description": "Cuddles with another user."
+    },
+    {
+      "name": "dadjoke",
+      "aliases": [],
+      "description": "Tells a random dad joke."
+    },
+    {
+      "name": "deity",
+      "aliases": [],
+      "description": "Hails someone as the deity of a random thing."
+    },
+    {
+      "name": "dessert",
+      "aliases": [
+        "desserts"
+      ],
+      "description": "Gives someone a random dessert and drink."
+    },
+    {
+      "name": "deyphid",
+      "aliases": [],
+      "description": "Promotes Deyphid's official merch shop."
+    },
+    {
+      "name": "dice",
+      "aliases": [
+        "die"
+      ],
+      "description": "Rolls a die with a custom number of sides."
+    },
+    {
+      "name": "dinner",
+      "aliases": [],
+      "description": "Gives someone a full random dinner meal (appetizer, main, sides, drink, dessert)."
+    },
+    {
+      "name": "discord",
+      "aliases": [],
+      "description": "Posts the Collabing Community Discord invite link."
+    },
+    {
+      "name": "donate",
+      "aliases": [
+        "tip",
+        "tips",
+        "donation",
+        "donations"
+      ],
+      "description": "Shows PayPal donation information."
+    },
+    {
+      "name": "drink",
+      "aliases": [
+        "drinks",
+        "beverage",
+        "beverages"
+      ],
+      "description": "Buys someone a random drink."
+    },
+    {
+      "name": "facebook",
+      "aliases": [
+        "fb"
+      ],
+      "description": "Posts the Facebook profile link."
+    },
+    {
+      "name": "ff",
+      "aliases": [
+        "foodfight"
+      ],
+      "description": "Starts a food fight, throwing a random side dish at someone."
+    },
+    {
+      "name": "followage",
+      "aliases": [],
+      "description": "Checks how long a user has followed a Twitch channel."
+    },
+    {
+      "name": "gift",
+      "aliases": [
+        "wishlist"
+      ],
+      "description": "Shows wishlist and gift links (Throne, Amazon, Walmart, Steam, PO Box)."
+    },
+    {
+      "name": "headpat",
+      "aliases": [
+        "headpats"
+      ],
+      "description": "Gives someone a headpat."
+    },
+    {
+      "name": "hit",
+      "aliases": [
+        "hits"
+      ],
+      "description": "Hits someone with a random quote."
+    },
+    {
+      "name": "hug",
+      "aliases": [
+        "hugs",
+        "hugged"
+      ],
+      "description": "Hugs another user."
+    },
+    {
+      "name": "kofi",
+      "aliases": [],
+      "description": "Posts the Ko-fi page for custom content."
+    },
+    {
+      "name": "lunch",
+      "aliases": [],
+      "description": "Gives someone a random lunch meal with sides and drinks."
+    },
+    {
+      "name": "lurk",
+      "aliases": [
+        "lurking",
+        "lurks"
+      ],
+      "description": "Announces that someone is now lurking."
+    },
+    {
+      "name": "merch",
+      "aliases": [
+        "shop",
+        "store",
+        "merchandise"
+      ],
+      "description": "Posts the merch store link."
+    },
+    {
+      "name": "mood",
+      "aliases": [],
+      "description": "Shows someone's random mood percentage."
+    },
+    {
+      "name": "patreon",
+      "aliases": [],
+      "description": "Posts the Patreon page for Sims 4 custom creations."
+    },
+    {
+      "name": "paypal",
+      "aliases": [],
+      "description": "Posts the PayPal donation link."
+    },
+    {
+      "name": "pizza",
+      "aliases": [],
+      "description": "Gives someone a pizza with random toppings."
+    },
+    {
+      "name": "pobox",
+      "aliases": [
+        "address",
+        "mail"
+      ],
+      "description": "Shows the mailing address for fan mail."
+    },
+    {
+      "name": "raiders",
+      "aliases": [],
+      "description": "Greets raiders and asks them to say hi."
+    },
+    {
+      "name": "rate",
+      "aliases": [
+        "rates",
+        "rating"
+      ],
+      "description": "Rates someone out of 10."
+    },
+    {
+      "name": "roll",
+      "aliases": [],
+      "description": "Rolls a standard 6-sided die."
+    },
+    {
+      "name": "shot",
+      "aliases": [
+        "shots"
+      ],
+      "description": "Buys someone a shot."
+    },
+    {
+      "name": "snacks",
+      "aliases": [
+        "snack"
+      ],
+      "description": "Gives someone random snacks with sides and drinks."
+    },
+    {
+      "name": "so",
+      "aliases": [
+        "shoutout"
+      ],
+      "description": "Shoutouts another Twitch streamer with their last activity/game."
+    },
+    {
+      "name": "socials",
+      "aliases": [],
+      "description": "Posts all social media profile links."
+    },
+    {
+      "name": "sponsor",
+      "aliases": [
+        "sponsors"
+      ],
+      "description": "Shoutout to stream sponsor TheHaint."
+    },
+    {
+      "name": "subs",
+      "aliases": [
+        "sub",
+        "subbed",
+        "subscribers",
+        "subscriber"
+      ],
+      "description": "Shows the channel's subscriber count."
+    },
+    {
+      "name": "tea",
+      "aliases": [],
+      "description": "Buys someone a cup of tea."
+    },
+    {
+      "name": "throne",
+      "aliases": [],
+      "description": "Posts the Throne gift page link."
+    },
+    {
+      "name": "tinkerspy",
+      "aliases": [],
+      "description": "Posts tinkerspy's DeviantArt page."
+    },
+    {
+      "name": "twitter",
+      "aliases": [
+        "x"
+      ],
+      "description": "Posts the Twitter/X profile link."
+    },
+    {
+      "name": "uno",
+      "aliases": [
+        "unoraptormon"
+      ],
+      "description": "Promotes Uno's book on Amazon."
+    },
+    {
+      "name": "uptime",
+      "aliases": [],
+      "description": "Shows how long the Twitch stream has been live."
+    },
+    {
+      "name": "youtube",
+      "aliases": [
+        "yt"
+      ],
+      "description": "Posts the YouTube channel link for VODs."
+    }
+  ]
+}
