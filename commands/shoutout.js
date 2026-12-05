@@ -89,7 +89,7 @@ module.exports = {
           .setColor(0x9146FF)
           .setTitle('📋 Automatic Shoutout Users')
           .setDescription(users.length > 0 ? users.map(u => `• ${u}`).join('\n') : 'No users configured')
-          .setFooter({ text: `${users.length} users • 8 hour cooldown` })
+          .setFooter({ text: `${users.length} users • once per stream (8-hour fallback cooldown)` })
           .setTimestamp();
         
         await interaction.reply({ 
