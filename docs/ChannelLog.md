@@ -1,3 +1,14 @@
+# Dec 5, 2026
+
+### Twitch clip command
+- Added `!clip` for anyone in the primary Twitch channel to request a 60-second clip from
+  the current stream VOD.
+- The command requires broadcaster `channel:manage:clips` authorization and **Store past
+  broadcasts** to be enabled; Twitch must make the active VOD available.
+- Twitch's review link is posted to chat, with a 30-second channel-wide cooldown.
+
+=== SHHHH WE'RE NOT TALKING ABOUT IT ===
+
 # Oct 31, 2025
 Lots of updates, ok it doesn't seem like a lot but it really was a lot
 
