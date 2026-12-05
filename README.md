@@ -17,11 +17,11 @@ Please remember if you for some random reason decide to use this bot for yoursel
 - logging system
 
 ### DONE
-- Create a [ChannelLog](https://github.com/leashadav/AssistaBot/blob/main/docs/ChannelLog.md)
+- Create a [ChannelLog](https://github.com/leashadav/AssistaBot/blob/main/ChannelLog.md)
 - get commands to work in twitch chat
 - giveaway module
 - stream notifications
 - welcome message module
 - purge command
 - improve the ticket module
-- asked ai to sum up the bot functions and permissions lol: [Info](https://github.com/leashadav/AssistaBot/blob/main/docs/info.md)
+- asked ai to sum up the bot functions and permissions lol: [Info](https://github.com/leashadav/AssistaBot/blob/main/info.md)
