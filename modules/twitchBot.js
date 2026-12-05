@@ -206,6 +206,7 @@ class TwitchBot {
         this.client.on('anonsubmysterygift', this.onAnonymousSubMysteryGift.bind(this));
         this.client.on('cheer', this.onCheer.bind(this));
         this.client.on('raided', this.onRaid.bind(this));
+        this.client.on('usernotice', this.onUserNotice.bind(this));
         
         // Handle stream status changes
         this.client.on('streamup', () => {
@@ -566,6 +567,7 @@ class TwitchBot {
     
     onStreamStatusChange(isLive, options = {}) {
         const { suppressStopOnInitialCheck = false } = options;
+        twitchShoutouts.setStreamStatus(isLive, options.streamId);
         const wasKnown = this.streamStatusKnown;
         const wasLive = this.isLive;
         const nextStreamId = options.streamId ? String(options.streamId) : null;
@@ -666,6 +668,13 @@ class TwitchBot {
                 String(configuredChannel || '').trim().replace(/^#/, '').toLowerCase() === normalizedChannel);
     }
 
+    isPrimaryTwitchChannel(channel) {
+        const primaryChannel = this.config.twitch_channel?.[0] || this.config.channels?.[0];
+        return Boolean(primaryChannel)
+            && String(channel || '').trim().replace(/^#/, '').toLowerCase()
+                === String(primaryChannel).trim().replace(/^#/, '').toLowerCase();
+    }
+
     isGreetingExcluded(username, userstate = null) {
         if (!username) return true;
 
@@ -711,6 +720,12 @@ class TwitchBot {
         return knownBots.has(normalizedUsername)
             || /(?:^|[_-])(?:bot|bots)(?:$|[_-])/i.test(normalizedUsername)
             || /bot$/i.test(normalizedUsername);
+    }
+
+    isFromAnotherSharedChatChannel(userstate) {
+        const sourceRoomId = userstate?.['source-room-id'];
+        const roomId = userstate?.['room-id'] || this.config.twitch_channel_id;
+        return Boolean(sourceRoomId && roomId && String(sourceRoomId) !== String(roomId));
     }
 
     async handleViewerJoin(channel, username, self, displayName = null, userstate = null) {
@@ -768,8 +783,7 @@ class TwitchBot {
                 ? greetingName.trim()
                 : normalizedUsername;
 
-            const sendPromise = this.say(channel, `Hello ${greetingName}`);
-            await sendPromise;
+            await this.say(channel, `Hello ${greetingName}`);
             await this.speakOnStream(`Hello ${greetingName}`);
             twitchGreetings.markGreeted(normalizedUsername);
         } catch (error) {
@@ -882,6 +896,8 @@ class TwitchBot {
     // Main message handler
     async onMessage(channel, userstate, message, self) {
         if (self || typeof message !== 'string') return;
+        if (!this.isPrimaryTwitchChannel(channel)) return;
+        if (this.isFromAnotherSharedChatChannel(userstate)) return;
 
         // Check if channel is blocked
         const channelName = channel.replace('#', '');
@@ -1126,6 +1142,28 @@ class TwitchBot {
     }
 
     // Event handlers for special triggers
+    async onUserNotice(msgid, channel, tags) {
+        if (msgid !== 'viewermilestone'
+            || tags?.['msg-param-category'] !== 'watch-streak'
+            || !this.isPrimaryTwitchChannel(channel)
+            || this.isFromAnotherSharedChatChannel(tags)) {
+            return;
+        }
+
+        const streak = Number(tags['msg-param-value']);
+        if (!Number.isSafeInteger(streak) || streak < 1) return;
+
+        const viewerName = tags['display-name'] || tags.login;
+        if (!viewerName) {
+            console.warn('[Twitch] Watch streak notice did not include a viewer name.');
+            return;
+        }
+
+        await this.speakOnStream(
+            `Congratulations ${viewerName} on reaching a ${streak}-stream Watch Streak! Thanks for watching!`
+        );
+    }
+
     async onFollow(channel, username, userstate) {
         try {
             const displayName = userstate?.user_name || username;

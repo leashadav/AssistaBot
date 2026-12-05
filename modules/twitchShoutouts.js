@@ -11,6 +11,7 @@ class TwitchShoutouts {
     this.cooldowns = new Map();
     this.streamShoutouts = new Map(); // Track shoutouts per stream session
     this.currentStreamId = null;
+    this.platformStreamId = null;
     this.shoutoutUsers = new Set();
     this.pendingShoutouts = new Map();
     this.client = null; // Will be set by the main bot
@@ -33,6 +34,9 @@ class TwitchShoutouts {
           }
           this.cooldowns = cooldowns;
         }
+        if (data.streamShoutouts) {
+          this.streamShoutouts = new Map(Object.entries(data.streamShoutouts));
+        }
         // Cooldowns loaded silently
       }
     } catch (error) {
@@ -46,7 +50,8 @@ class TwitchShoutouts {
     try {
       const data = {
         users: Array.from(this.shoutoutUsers),
-        cooldowns: Object.fromEntries(this.cooldowns)
+        cooldowns: Object.fromEntries(this.cooldowns),
+        streamShoutouts: Object.fromEntries(this.streamShoutouts)
       };
       fs.writeFileSync(this.shoutoutsFile, JSON.stringify(data, null, 2));
     } catch (error) {
@@ -78,9 +83,11 @@ class TwitchShoutouts {
     const normalizedChannel = String(channel).toLowerCase();
     const checkKey = `${normalizedChannel}_${username}`;
 
-    // Skip if we already checked this user recently (within 8 hours)
+    const streamId = this.getCurrentStreamId();
+
+    // Outside a known live session, avoid checking the same chatter too often.
     const MESSAGE_CHECK_COOLDOWN = 8 * 60 * 60 * 1000; // 8 hours
-    if (checkMessageCooldown) {
+    if (!streamId && checkMessageCooldown) {
       const lastCheck = this.messageChecks.get(checkKey);
       if (lastCheck && (now - lastCheck) < MESSAGE_CHECK_COOLDOWN) {
         return;
@@ -90,19 +97,15 @@ class TwitchShoutouts {
     const cooldownKey = `${normalizedChannel}_${username}`;
     const lastShoutout = this.cooldowns.get(cooldownKey);
 
-    // Check 8-hour cooldown (8 hours in milliseconds = 28800000)
+    // In a live session, each user can be shouted out once per stream.
+    // Use the time-based cooldown only when no live session is known.
     const COOLDOWN_MS = 28800000;
-    const shoutoutAge = now - lastShoutout;
-    if (lastShoutout && shoutoutAge >= 0 && shoutoutAge < COOLDOWN_MS) {
+    const shoutoutAge = now - (lastShoutout || 0);
+    if (!streamId && lastShoutout && shoutoutAge >= 0 && shoutoutAge < COOLDOWN_MS) {
       return;
     }
 
-    // Generate current stream session ID (reset every stream)
-    const streamId = this.getCurrentStreamId();
-    const streamKey = `${streamId}_${username}`;
-
-    // Check if already shouted out this stream session
-    if (this.streamShoutouts.has(streamKey)) {
+    if (streamId && this.streamShoutouts.get(cooldownKey) === streamId) {
       return;
     }
 
@@ -114,11 +117,11 @@ class TwitchShoutouts {
       return;
     }
 
-    // Additional immediate cooldown check (1 minute) to prevent rapid-fire
+    // Outside a known live session, prevent rapid-fire retries.
     const immediateCooldownKey = `immediate_${normalizedChannel}_${username}`;
     const immediateLastShoutout = this.cooldowns.get(immediateCooldownKey);
-    const immediateShoutoutAge = now - immediateLastShoutout;
-    if (immediateLastShoutout && immediateShoutoutAge >= 0 && immediateShoutoutAge < 60000) {
+    const immediateShoutoutAge = now - (immediateLastShoutout || 0);
+    if (!streamId && immediateLastShoutout && immediateShoutoutAge >= 0 && immediateShoutoutAge < 60000) {
       return;
     }
 
@@ -140,7 +143,7 @@ class TwitchShoutouts {
         const sentAt = Date.now();
         this.cooldowns.set(cooldownKey, sentAt);
         this.cooldowns.set(immediateCooldownKey, sentAt);
-        this.streamShoutouts.set(streamKey, sentAt);
+        if (streamId) this.streamShoutouts.set(cooldownKey, streamId);
         if (checkMessageCooldown) this.messageChecks.set(checkKey, sentAt);
       
         // Save cooldowns to disk after updating
@@ -186,22 +189,27 @@ class TwitchShoutouts {
   }
 
   getCurrentStreamId() {
-    // Generate a stream session ID that persists for the entire stream session
-    // This ID will only change when the bot restarts or when manually reset
-    if (!this.currentStreamId) {
-      const now = new Date();
-      // Create a unique ID based on bot start time and current date (without time)
-      this.currentStreamId = `${now.getFullYear()}-${(now.getMonth() + 1).toString().padStart(2, '0')}-${now.getDate().toString().padStart(2, '0')}-${Date.now()}`;
-      this.streamShoutouts.clear(); // Clear previous session data
-    }
-    
     return this.currentStreamId;
   }
 
-  // Add method to manually reset stream session (for testing or manual stream changes)
+  setStreamStatus(isLive, streamId = null) {
+    if (!isLive) {
+      this.currentStreamId = null;
+      this.platformStreamId = null;
+      return;
+    }
+
+    const nextPlatformStreamId = streamId ? String(streamId) : null;
+    if (nextPlatformStreamId && nextPlatformStreamId !== this.platformStreamId) {
+      this.platformStreamId = nextPlatformStreamId;
+      this.currentStreamId = nextPlatformStreamId;
+    } else if (!this.currentStreamId) {
+      this.currentStreamId = nextPlatformStreamId || `session-${Date.now()}`;
+    }
+  }
+
   resetStreamSession() {
-    this.currentStreamId = null;
-    this.streamShoutouts.clear();
+    this.currentStreamId = `manual-${Date.now()}`;
   }
 
   clearCooldown(username) {
@@ -213,9 +221,9 @@ class TwitchShoutouts {
         cleared = true;
       }
     }
-    // Also clear from current stream
+    // Also clear the user's current-stream marker.
     for (const [key] of this.streamShoutouts) {
-      if (key.includes(`_${user}`)) {
+      if (key.endsWith(`_${user}`)) {
         this.streamShoutouts.delete(key);
         cleared = true;
       }
