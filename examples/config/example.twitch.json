@@ -17,6 +17,7 @@
     "volume": 30
   },
   "twitch_token_endpoint": "https://id.twitch.tv/oauth2/token",
+  "twitch_oauth_redirect_uri": "http://localhost:43127/twitch/callback",
   "twitch_channel_id": "",
   "twitch_eventsub_websocket_url": "wss://eventsub.wss.twitch.tv/ws"
 }
