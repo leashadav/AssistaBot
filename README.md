@@ -11,14 +11,14 @@ Please remember if you for some random reason decide to use this bot for yoursel
 ### TO DO
 - fix rumble enable/disable - it still runs checks even though it stays there are 0 streams to check
 - Update alerts
- - add on for other donations to the paypal donation
- - add when someone purchases merch
+* add on for other donations to the paypal donation
+* add when someone purchases merch
 - get listed as a chat bot in the user list - can't do this atm because need to use a specific port and https for twitch to have access and the free server the bot is hosted on doesn't do this
 - Sub role integrations
- - kick
- - youtube
-- rumble
-- tiktok
+* kick
+* youtube
+* rumble
+* tiktok
 - facebook ?
 - twitter/x ?
 - instagram ?
