@@ -18,6 +18,10 @@ const INTEGRATED_CHAT_ENABLED = /^(1|true)$/i.test(String(process.env.ASSISTABOT
 const twitchConfig = configLoader.twitch;
 const youtubeConfig = configLoader.load('youtube');
 const kickConfig = configLoader.load('kick');
+const paypalConfig = configLoader.load('paypal');
+let paypalAccessToken = null;
+let paypalTokenExpiry = 0;
+let paypalTokenRequest = null;
 
 const app = express();
 app.use('/api/kick/webhook', express.raw({ type: 'application/json', limit: '1mb' }));
@@ -628,6 +632,81 @@ function isLocalRequest(req) {
     return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
 }
 
+async function getPayPalAccessToken() {
+    if (!paypalConfig.clientId || !paypalConfig.secret) {
+        throw new Error('PayPal client credentials are not configured.');
+    }
+
+    if (paypalAccessToken && Date.now() < paypalTokenExpiry - 60_000) {
+        return paypalAccessToken;
+    }
+
+    if (!paypalTokenRequest) {
+        const isSandbox = paypalConfig.sandbox === true || paypalConfig.sandbox === 'true';
+        const baseUrl = isSandbox ? 'https://api-m.sandbox.paypal.com' : 'https://api-m.paypal.com';
+        const auth = Buffer.from(`${paypalConfig.clientId}:${paypalConfig.secret}`).toString('base64');
+        paypalTokenRequest = axios.post(`${baseUrl}/v1/oauth2/token`, 'grant_type=client_credentials', {
+            headers: {
+                Authorization: `Basic ${auth}`,
+                'Content-Type': 'application/x-www-form-urlencoded',
+                Accept: 'application/json'
+            },
+            timeout: 10_000
+        }).then((response) => {
+            if (!response.data?.access_token) {
+                throw new Error('PayPal did not return an access token.');
+            }
+            paypalAccessToken = response.data.access_token;
+            paypalTokenExpiry = Date.now() + Number(response.data.expires_in || 3600) * 1000;
+            return paypalAccessToken;
+        }).finally(() => {
+            paypalTokenRequest = null;
+        });
+    }
+
+    return paypalTokenRequest;
+}
+
+async function verifyPayPalWebhook(req) {
+    const headerNames = {
+        auth_algo: 'paypal-auth-algo',
+        cert_url: 'paypal-cert-url',
+        transmission_id: 'paypal-transmission-id',
+        transmission_sig: 'paypal-transmission-sig',
+        transmission_time: 'paypal-transmission-time'
+    };
+    const verificationPayload = {};
+    for (const [field, header] of Object.entries(headerNames)) {
+        const value = req.get(header);
+        if (!value) return false;
+        verificationPayload[field] = value;
+    }
+
+    if (!paypalConfig.webhookId) {
+        throw new Error('PAYPAL_WEBHOOK_ID is not configured.');
+    }
+    verificationPayload.webhook_id = paypalConfig.webhookId;
+    verificationPayload.webhook_event = req.body;
+
+    const isSandbox = paypalConfig.sandbox === true || paypalConfig.sandbox === 'true';
+    const baseUrl = isSandbox ? 'https://api-m.sandbox.paypal.com' : 'https://api-m.paypal.com';
+    const accessToken = await getPayPalAccessToken();
+    const response = await axios.post(
+        `${baseUrl}/v1/notifications/verify-webhook-signature`,
+        verificationPayload,
+        {
+            headers: {
+                Authorization: `Bearer ${accessToken}`,
+                'Content-Type': 'application/json',
+                Accept: 'application/json'
+            },
+            timeout: 10_000
+        }
+    );
+
+    return response.data?.verification_status === 'SUCCESS';
+}
+
 app.post('/api/youtube/current-song', (req, res) => {
     if (!youtubeConfig.youtube_song_secret) {
         return res.status(503).json({ success: false, error: 'YouTube song reporting is not configured' });
@@ -657,6 +736,33 @@ app.post('/api/donation', async (req, res) => {
 
     const clientsNotified = triggerDonationAlert(req.body);
     res.json({ success: true, clientsNotified });
+});
+
+app.post('/api/paypal/webhook', async (req, res) => {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+        return res.status(400).json({ success: false, error: 'A JSON webhook event is required.' });
+    }
+
+    try {
+        if (!await verifyPayPalWebhook(req)) {
+            return res.status(401).json({ success: false, error: 'Invalid PayPal webhook signature.' });
+        }
+
+        const eventType = req.body.event_type;
+        if (!['PAYMENT.CAPTURE.COMPLETED', 'PAYMENT.SALE.COMPLETED'].includes(eventType)) {
+            return res.sendStatus(204);
+        }
+
+        const twitchPort = Number(process.env.TWITCH_BOT_PORT || 3003);
+        if (!Number.isInteger(twitchPort) || twitchPort < 1 || twitchPort > 65535) {
+            throw new Error('TWITCH_BOT_PORT must be a valid TCP port.');
+        }
+        await axios.post(`http://127.0.0.1:${twitchPort}/paypal-donation`, req.body, { timeout: 15_000 });
+        return res.sendStatus(204);
+    } catch (error) {
+        console.error('[PayPal Webhook] Failed to verify or dispatch event:', error.response?.data?.error || error.message);
+        return res.status(503).json({ success: false, error: 'PayPal webhook could not be processed.' });
+    }
 });
 
 app.post('/api/speech', async (req, res) => {
