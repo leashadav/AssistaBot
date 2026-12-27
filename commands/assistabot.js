@@ -280,7 +280,31 @@ module.exports = {
    * @private
    */
   async handleInvite(interaction) {
-    const permissions = '535529254080'; // Required permissions
+    const invitePermissions = [
+      [PermissionFlagsBits.ViewAuditLog, 'View Audit Log'],
+      [PermissionFlagsBits.ViewChannel, 'View Channels'],
+      [PermissionFlagsBits.SendMessages, 'Send Messages'],
+      [PermissionFlagsBits.ManageMessages, 'Manage Messages'],
+      [PermissionFlagsBits.EmbedLinks, 'Embed Links'],
+      [PermissionFlagsBits.AttachFiles, 'Attach Files'],
+      [PermissionFlagsBits.ReadMessageHistory, 'Read Message History'],
+      [PermissionFlagsBits.AddReactions, 'Add Reactions'],
+      [PermissionFlagsBits.MentionEveryone, 'Mention Everyone'],
+      [PermissionFlagsBits.UseExternalEmojis, 'Use External Emojis'],
+      [PermissionFlagsBits.ManageChannels, 'Manage Channels'],
+      [PermissionFlagsBits.ManageRoles, 'Manage Roles'],
+      [PermissionFlagsBits.ManageWebhooks, 'Manage Webhooks'],
+      [PermissionFlagsBits.UseApplicationCommands, 'Use Application Commands'],
+      [PermissionFlagsBits.ManageThreads, 'Manage Threads'],
+      [PermissionFlagsBits.CreatePublicThreads, 'Create Public Threads'],
+      [PermissionFlagsBits.CreatePrivateThreads, 'Create Private Threads'],
+      [PermissionFlagsBits.UseExternalStickers, 'Use External Stickers'],
+      [PermissionFlagsBits.SendMessagesInThreads, 'Send Messages in Threads'],
+      [PermissionFlagsBits.CreateEvents, 'Create Events'],
+      [PermissionFlagsBits.ManageEvents, 'Manage Events'],
+      [PermissionFlagsBits.SendPolls, 'Send Polls']
+    ];
+    const permissions = new PermissionsBitField(invitePermissions.map(([permission]) => permission)).bitfield.toString();
     const inviteLink = `https://discord.com/oauth2/authorize?client_id=${interaction.client.user.id}&permissions=${permissions}&scope=bot%20applications.commands`;
 
     // Get guild-specific embed color
@@ -300,7 +324,7 @@ module.exports = {
       .addFields(
         { 
           name: 'Required Permissions', 
-          value: '🔸Send Messages\n🔸Embed Links\n🔸Attach Files\n🔸Read Message History\n🔸View Channels\n🔸Manage Messages\n🔸Manage Channels\n🔸Manage Roles\n🔸Manage Guild',
+          value: invitePermissions.map(([, label]) => `🔸${label}`).join('\n'),
           inline: false 
         }
       );
