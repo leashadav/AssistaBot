@@ -245,6 +245,40 @@ module.exports = {
       }
     }
 
+    if (cmd === 'game') {
+      try {
+        const twitchBot = message.client.twitchBot;
+        if (!twitchBot || !twitchBot.api) {
+          return;
+        }
+
+        const channelName = twitchBot.config.twitch_channel?.[0] || twitchBot.config.channels?.[0];
+        if (!channelName) {
+          return;
+        }
+
+        const configuredChannel = channelName.replace('#', '');
+        const user = await twitchBot.api.users.getUserByName(configuredChannel);
+        if (user) {
+          const stream = await twitchBot.api.streams.getStreamByUserId(user.id);
+          if (stream && stream.data && stream.data.length > 0) {
+            const gameName = stream.data[0].game_name || 'Unknown';
+            const title = stream.data[0].title || '';
+            const message = `🎮 Currently playing: ${gameName}${title ? ' - ' + title : ''}`;
+            // Post to Twitch chat only, silently
+            await twitchBot.say(configuredChannel, message);
+          } else {
+            // Stream is offline, optionally post to Discord
+            const discordMessage = '⚫ Offline - No one is currently live on Twitch.';
+            // Only post to Discord if message came from Discord (not Twitch)
+            // Since we can't easily distinguish, we'll just silently handle it
+          }
+        }
+      } catch (error) {
+        console.error('[!game command] Error:', error.message);
+      }
+    }
+
     // Owner-only: reload custom/global commands from disk (re-applies transforms)
     if (cmd === 'reloadcoms' || cmd === 'reloadcom') {
       try {
@@ -633,6 +667,30 @@ module.exports = {
           }
         })
       ).then(parts => parts.join(''));
+
+      // Reapply placeholders because urlfetch/urlfetchpick content is inserted after
+      // the initial placeholder pass. This is especially important for response files
+      // that contain templates such as {user}.
+      resp = resp
+        .replace(/<@\{id\}>/g, `<@${message.author.id}>`)
+        .replace(/{user}/g, message.author.username)
+        .replace(/{username}/g, message.author.username)
+        .replace(/{tag}/g, message.author.username)
+        .replace(/{id}/g, message.author.id)
+        .replace(/{channel}/g, `<#${message.channel.id}>`)
+        .replace(/{server}/g, message.guild.name)
+        .replace(/{touser:([^}]+)}/g, (m, def) => targetUser ? targetUser.username : def)
+        .replace(/{touser}/g, targetUser ? targetUser.username : message.author.username)
+        .replace(/{tousername}/g, targetUser ? targetUser.username : message.author.username)
+        .replace(/{tousertag}/g, targetUser ? targetUser.username : message.author.username)
+        .replace(/{touserid}/g, targetUser ? targetUser.id : message.author.id)
+        .replace(/{args}/g, args.join(' '))
+        .replace(/\$\(\s*user\s*\)/gi, message.author.username)
+        .replace(/\$\(\s*username\s*\)/gi, message.author.username)
+        .replace(/\$\(\s*channel\s*\)/gi, `<#${message.channel.id}>`)
+        .replace(/\$\(\s*args\s*\)/gi, args.join(' '))
+        .replace(/\$\(\s*touser(?:\s+([^)]*))?\s*\)/gi, (m, def) =>
+          targetUser ? targetUser.username : (def ? def.trim() : message.author.username));
 
       // {eval:EXPR} - restricted evaluation with Math in scope
       resp = resp.replace(/\{\s*eval:([^}]+)\s*\}/g, (m, expr) => {

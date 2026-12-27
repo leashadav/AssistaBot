@@ -2,6 +2,7 @@ const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ActivityType } = require('
 const { sendLog } = require('../modules/logger');
 const { initInvites } = require('../modules/inviteTracker');
 const booster = require('../modules/booster');
+const pollCommand = require('../commands/poll');
 const branding = require('../modules/configLoader').load('branding');
 const { getCurrentYearInTimezone } = require('../utils/timezone');
 
@@ -13,6 +14,7 @@ module.exports = {
   once: true,
   async execute(client) {
     booster.startRenewalMonitor(client);
+    pollCommand.scheduleAll(client);
 
     // Helper function to create navigation buttons
     function createButtons(currentPage) {
