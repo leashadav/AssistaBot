@@ -3,6 +3,7 @@ const { EmbedBuilder } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
 const cheerio = require('cheerio');
+const configLoader = require('./configLoader');
 const {
   trackUploadNotification,
   startUploadNotificationCleanup,
@@ -11,7 +12,7 @@ const {
 const { updateLiveRoles } = require('../utils/liveRoleManager');
 
 const DATA_PATH = path.join(__dirname, '..', 'data', 'tiktok_streamers.json');
-const CONFIG_PATH = path.join(__dirname, '..', 'config', 'tiktok.json');
+const SCRAPTIK_API_HOST = 'scraptik.p.rapidapi.com';
 
 function truncateDiscordText(value, maxLength) {
   const text = String(value || '');
@@ -34,6 +35,8 @@ class TikTokNotifications {
     this.uploadMonitoringInterval = null;
     this.uploadCleanupInterval = null;
     this.videoDataWarnings = new Set();
+    this.scraptikQuotaExhausted = false;
+    this.tiktokConfig = configLoader.load('tiktok');
     this.userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
     this.rateLimitUntil = 0;
 
@@ -110,6 +113,72 @@ class TikTokNotifications {
 
   async _assignLiveRoles(guildId, username, entry) {
     await updateLiveRoles(this.client, guildId, entry.discordUsername, entry.liveRoles, 'add', `TikTok ${username} went live`, 'TikTok');
+  }
+
+  async getLatestScraptikVideo(userId, username, videoCount) {
+    const apiKey = String(this.tiktokConfig.rapidApiKey || '').trim();
+    if (!apiKey) return null;
+
+    const host = String(this.tiktokConfig.rapidApiHost || SCRAPTIK_API_HOST).trim();
+    if (!/^[a-z0-9.-]+$/i.test(host)) {
+      throw new Error('TIKTOK_RAPIDAPI_HOST must be a hostname.');
+    }
+
+    const requestOptions = {
+      params: {
+        user_id: userId,
+        count: '10',
+        max_cursor: '0'
+      },
+      headers: {
+        'X-RapidAPI-Key': apiKey,
+        'X-RapidAPI-Host': host
+      },
+      timeout: 20000
+    };
+    let response;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        response = await axios.get(`https://${host}/user-posts`, requestOptions);
+        break;
+      } catch (error) {
+        const isTransient = ['ECONNABORTED', 'ETIMEDOUT', 'ECONNRESET'].includes(error.code) ||
+          [502, 503, 504].includes(error.response?.status);
+        if (!isTransient || attempt === 1) throw error;
+
+        console.warn(`[TikTok] Scraptik request for @${username} had a transient failure; retrying once.`);
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+    }
+
+    const posts = response.data?.aweme_list;
+    if (!Array.isArray(posts)) {
+      const message = response.data?.message || response.data?.msg || 'missing aweme_list';
+      throw new Error(`Scraptik returned an unexpected response: ${message}`);
+    }
+
+    const post = posts.find(item =>
+      /^\d+$/.test(String(item?.group_id || item?.aweme_id || item?.id || ''))
+    );
+    if (!post) return null;
+
+    const videoId = String(post.group_id || post.aweme_id || post.id);
+    const video = post.video || {};
+    const cover = video.origin_cover || video.cover || video.dynamic_cover;
+    const thumbnail = typeof cover === 'string'
+      ? cover
+      : cover?.url_list?.[0] || cover?.urlList?.[0] || null;
+
+    return {
+      videoId,
+      title: post.desc || `${username} uploaded a new TikTok video`,
+      description: post.desc || '',
+      thumbnail,
+      videoCount,
+      url: `https://www.tiktok.com/@${encodeURIComponent(username)}/video/${videoId}`,
+      username
+    };
   }
 
   async checkLiveStatus(username) {
@@ -204,6 +273,7 @@ class TikTokNotifications {
   async checkLatestVideo(username) {
     const normalized = this._normalizeUsername(username);
     const url = `https://www.tiktok.com/@${normalized}`;
+    let videoCount = null;
 
     try {
       const response = await this._getPage(url, {
@@ -215,11 +285,10 @@ class TikTokNotifications {
       const $ = cheerio.load(response.data);
       const title = $('meta[property="og:title"]').attr('content') || null;
       const description = $('meta[property="og:description"]').attr('content') || '';
-      const thumbnail = $('meta[property="og:image"]').attr('content') || null;
       const itemCandidates = [];
       const visited = new Set();
       let profileImage = null;
-      let videoCount = null;
+      let profileUserId = null;
       const visit = value => {
         if (!value || typeof value !== 'object' || visited.has(value)) return;
         visited.add(value);
@@ -227,17 +296,21 @@ class TikTokNotifications {
         const user = value.user && typeof value.user === 'object' ? value.user : value;
         if (user.uniqueId?.toLowerCase() === normalized.toLowerCase()) {
           profileImage = user.avatarLarger || user.avatarMedium || profileImage;
+          const userId = user.id || user.uid || user.userId;
+          if (userId) profileUserId = String(userId);
         }
 
         const profileInfo = value.userInfo;
         if (profileInfo?.user?.uniqueId?.toLowerCase() === normalized.toLowerCase()) {
+          const userId = profileInfo.user.id || profileInfo.user.uid || profileInfo.user.userId;
+          if (userId) profileUserId = String(userId);
           const count = Number(profileInfo.statsV2?.videoCount ?? profileInfo.stats?.videoCount);
           if (Number.isFinite(count) && count >= 0) videoCount = count;
         }
 
         if (!Array.isArray(value)) {
-          const videoId = value.id || value.itemId;
-          if (videoId && value.video && typeof value.video === 'object') {
+          const videoId = String(value.id || value.itemId || '');
+          if (/^\d+$/.test(videoId) && value.video && typeof value.video === 'object') {
             itemCandidates.push(value);
           }
         }
@@ -264,7 +337,7 @@ class TikTokNotifications {
         const videoId = String(videoItem.id || videoItem.itemId);
         const video = videoItem.video;
         const cover = video.cover || video.originCover || video.dynamicCover;
-        const videoThumbnail = typeof cover === 'string' ? cover : cover?.urlList?.[0] || thumbnail;
+        const videoThumbnail = typeof cover === 'string' ? cover : cover?.urlList?.[0] || null;
         return {
           videoId,
           title: videoItem.desc || videoItem.title || title || `${normalized} uploaded a new TikTok video`,
@@ -283,7 +356,7 @@ class TikTokNotifications {
           videoId: linkedVideoId,
           title: `${normalized} uploaded a new TikTok video`,
           description: description.slice(0, 200),
-          thumbnail,
+          thumbnail: null,
           profileImage,
           videoCount,
           url: `https://www.tiktok.com/@${normalized}/video/${linkedVideoId}`,
@@ -292,15 +365,49 @@ class TikTokNotifications {
       }
 
       if (Number.isFinite(videoCount)) {
+        const trackedEntries = [];
+        for (const [, guildData] of this.guildChannels.entries()) {
+          for (const entry of guildData.channels) {
+            if (entry.username === normalized) trackedEntries.push(entry);
+          }
+        }
+
+        const needsFreshVideoDetails = trackedEntries.length === 0 ||
+          trackedEntries.some(entry =>
+            !Number.isFinite(entry._lastVideoCount) || videoCount > entry._lastVideoCount
+          );
+        if (!needsFreshVideoDetails) return { videoId: null, videoCount };
+      }
+
+      if (profileUserId && this.tiktokConfig.rapidApiKey && !this.scraptikQuotaExhausted) {
+        const video = await this.getLatestScraptikVideo(profileUserId, normalized, videoCount);
+        if (video) {
+          this.videoDataWarnings.delete(normalized);
+          return {
+            ...video,
+            profileImage
+          };
+        }
+      }
+
+      if (Number.isFinite(videoCount)) {
+        if (!this.videoDataWarnings.has(normalized)) {
+          const reason = this.scraptikQuotaExhausted
+            ? 'ScrapTik monthly request quota is exhausted'
+            : !this.tiktokConfig.rapidApiKey
+            ? 'TIKTOK_RAPIDAPI_KEY is not configured'
+            : !profileUserId
+              ? 'TikTok did not provide a profile user ID'
+              : 'Scraptik returned no post ID';
+          const fallback = this.scraptikQuotaExhausted
+            ? 'using profile-link alerts when the video count increases'
+            : 'skipping its upload notification';
+          console.warn(`[TikTok] ${reason} for @${normalized}; ${fallback}.`);
+          this.videoDataWarnings.add(normalized);
+        }
         return {
           videoId: null,
-          videoCount,
-          title: `${normalized} published a new TikTok video`,
-          description: description.slice(0, 200),
-          thumbnail,
-          profileImage,
-          url,
-          username: normalized
+          videoCount
         };
       }
 
@@ -310,12 +417,26 @@ class TikTokNotifications {
       }
       return null;
     } catch (err) {
-      if (err.response?.status === 429) {
+      if (err.config?.url?.includes('/user-posts')) {
+        const message = String(err.response?.data?.message || err.message);
+        const monthlyQuotaExceeded = err.response?.status === 429 &&
+          /monthly quota.*requests|requests.*monthly quota/i.test(message);
+        if (monthlyQuotaExceeded) {
+          if (!this.scraptikQuotaExhausted) {
+            this.scraptikQuotaExhausted = true;
+            console.warn('[TikTok] ScrapTik monthly request quota is exhausted; disabling further ScrapTik requests for this process. Restart after the quota renews to re-enable them.');
+          }
+        } else {
+          console.error(`[TikTok] Scraptik lookup failed for @${username} (${err.response?.status || 'request'}):`, message);
+        }
+      } else if (err.response?.status === 429) {
         console.warn(`[TikTok] Rate limited while checking the latest video for ${username}; pausing requests until ${new Date(this.rateLimitUntil).toISOString()}.`);
       } else {
         console.error(`[TikTok] Error checking latest video for ${username}:`, err.message);
       }
-      return null;
+      return this.scraptikQuotaExhausted && Number.isFinite(videoCount)
+        ? { videoId: null, videoCount }
+        : null;
     }
   }
 
@@ -478,22 +599,39 @@ class TikTokNotifications {
         if (!Number.isFinite(entry._lastVideoCount)) {
           entry._lastVideoCount = latestVideo.videoCount;
           this.saveData();
-          continue;
-        }
-
-        if (latestVideo.videoCount > entry._lastVideoCount) {
-          if (await this.notifyUpload(username, latestVideo, entry)) {
-            entry._lastVideoCount = latestVideo.videoCount;
-            this.saveData();
-          }
         } else if (latestVideo.videoCount < entry._lastVideoCount) {
           entry._lastVideoCount = latestVideo.videoCount;
           this.saveData();
+        } else if (
+          this.scraptikQuotaExhausted &&
+          latestVideo.videoCount > entry._lastVideoCount
+        ) {
+          const notified = await this.notifyUpload(username, {
+            ...latestVideo,
+            title: `${username} uploaded a new TikTok video`
+          }, entry);
+          if (notified) {
+            entry._lastVideoId = null;
+            entry._lastVideoCount = latestVideo.videoCount;
+            this.saveData();
+          }
         }
         continue;
       }
 
       if (!entry._lastVideoId) {
+        const countIncreased = Number.isFinite(latestVideo.videoCount) &&
+          Number.isFinite(entry._lastVideoCount) &&
+          latestVideo.videoCount > entry._lastVideoCount;
+        if (countIncreased) {
+          if (await this.notifyUpload(username, latestVideo, entry)) {
+            entry._lastVideoId = latestVideo.videoId;
+            entry._lastVideoCount = latestVideo.videoCount;
+            this.saveData();
+          }
+          continue;
+        }
+
         entry._lastVideoId = latestVideo.videoId;
         if (Number.isFinite(latestVideo.videoCount)) {
           entry._lastVideoCount = latestVideo.videoCount;
@@ -566,10 +704,10 @@ class TikTokNotifications {
   }
 
   async notifyUpload(username, video, entry) {
-    const profileUrl = `https://www.tiktok.com/@${username}`;
-    const url = video.videoId
-      ? `https://www.tiktok.com/@${username}/video/${video.videoId}`
-      : video.url || profileUrl;
+    const videoId = String(video.videoId || '').match(/^\d+$/)?.[0];
+    const url = videoId
+      ? `https://www.tiktok.com/@${encodeURIComponent(username)}/video/${videoId}`
+      : `https://www.tiktok.com/@${encodeURIComponent(username)}`;
     const videoTitle = video.title || video.description || `${username} uploaded a new TikTok video`;
 
     try {
@@ -586,6 +724,21 @@ class TikTokNotifications {
           .replace(/\{title\}/g, video.title || '');
       }
 
+      let thumbnail = video.thumbnail;
+      if (!thumbnail && video.videoId) {
+        try {
+          const response = await this._getPage(url, {
+            'User-Agent': this.userAgent,
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8'
+          });
+          if (response) {
+            thumbnail = cheerio.load(response.data)('meta[property="og:image"]').attr('content') || null;
+          }
+        } catch (err) {
+          console.warn(`[TikTok] Could not load the VOD thumbnail for @${username}:`, err.message);
+        }
+      }
+
       const embed = new EmbedBuilder()
         .setTitle(`${username} uploaded a new TikTok video`)
         .setDescription(truncateDiscordText(videoTitle, 4096))
@@ -597,9 +750,13 @@ class TikTokNotifications {
           ...(video.profileImage ? { iconURL: video.profileImage } : {})
         });
 
-      if (video.thumbnail) embed.setImage(video.thumbnail);
+      if (thumbnail) embed.setImage(thumbnail);
 
-      const fullContent = truncateDiscordText(content || url, 2000);
+      const fullContent = content.includes(url)
+        ? truncateDiscordText(content, 2000)
+        : content
+          ? `${truncateDiscordText(content, 1999 - url.length)}\n${url}`
+          : url;
       const message = await channel.send({ content: fullContent, embeds: [embed] });
       trackUploadNotification(this, entry, discordChannelId, message.id);
       return true;

@@ -13,7 +13,9 @@ const environmentConfig = {
   },
   paypal: {
     clientId: 'PAYPAL_CLIENT_ID',
-    secret: 'PAYPAL_SECRET'
+    secret: 'PAYPAL_SECRET',
+    webhookId: 'PAYPAL_WEBHOOK_ID',
+    donorEmail: 'PAYPAL_DONOR_EMAIL'
   },
   twitch: {
     twitch_client_id: 'TWITCH_CLIENT_ID',
@@ -35,6 +37,10 @@ const environmentConfig = {
     youtube_live_chat_id: 'YOUTUBE_LIVE_CHAT_ID',
     youtube_channel_handle: 'YOUTUBE_CHANNEL_HANDLE',
     youtube_song_secret: 'YOUTUBE_SONG_SECRET'
+  },
+  tiktok: {
+    rapidApiKey: 'TIKTOK_RAPIDAPI_KEY',
+    rapidApiHost: 'TIKTOK_RAPIDAPI_HOST'
   },
   kick: {
     kick_client_id: 'KICK_CLIENT_ID',

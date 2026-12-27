@@ -151,14 +151,35 @@ async function logDelete(message, client) {
 
   let attachmentText = '';
   const imageUrls = [];
+  const addImageUrl = (url) => {
+    if (typeof url === 'string' && url.trim() && !imageUrls.includes(url)) {
+      imageUrls.push(url);
+    }
+  };
+
   if (message.attachments && message.attachments.size > 0) {
     const urls = message.attachments.map(a => a.url).join('\n');
     attachmentText = `**Attachments**: ${urls}`;
     
     for (const attachment of message.attachments.values()) {
       if (attachment?.contentType?.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif)$/i.test(attachment?.name || '')) {
-        imageUrls.push(attachment.url);
+        addImageUrl(attachment.url);
       }
+    }
+  }
+
+  if (Array.isArray(message.embeds) || message.embeds?.values) {
+    for (const embed of message.embeds.values ? message.embeds.values() : message.embeds) {
+      addImageUrl(embed?.image?.url || embed?.data?.image?.url);
+      addImageUrl(embed?.thumbnail?.url || embed?.data?.thumbnail?.url);
+    }
+  }
+
+  const directImageUrls = String(message.content || '').match(/https?:\/\/[^\s<]+/gi) || [];
+  for (const url of directImageUrls) {
+    const cleanUrl = url.replace(/[),.;!?]+$/, '');
+    if (/\.(?:png|jpe?g|gif|webp|avif)(?:\?[^\s]*)?$/i.test(cleanUrl)) {
+      addImageUrl(cleanUrl);
     }
   }
 

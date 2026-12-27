@@ -31,6 +31,7 @@ class TwitchBot {
         this.lastStreamStatusCheckAt = 0;
         this.pendingViewerJoins = new Map();
         this.pendingViewerGreetings = new Set();
+        this.clipCommandCooldownUntil = new Map();
         this.lastSpeechSourceWarningAt = 0;
         this.moderatorNoticeStreamIds = new Map();
         this.pendingGiftSubs = new Map();
@@ -893,6 +894,130 @@ class TwitchBot {
         }
     }
 
+    async handleClipCommand(channel, userstate) {
+        const username = userstate['display-name'] || userstate.username || 'user';
+        const channelName = channel.replace(/^#/, '').toLowerCase();
+        const cooldownKey = channelName;
+        const reply = async (message) => {
+            try {
+                await this.say(channel, message);
+            } catch (error) {
+                console.error('[Twitch] Failed to reply to !clip command:', error.message);
+            }
+        };
+
+        if (!this.isConfiguredTwitchChannel(channel)) return;
+
+        if (!this.config.twitch_channel_id || !this.config.twitch_client_id) {
+            await reply(`@${username}, Twitch API credentials are not configured for clips.`);
+            return;
+        }
+
+        await this.refreshStreamStatus(true);
+        if (!this.streamStatusKnown || !this.isLive) {
+            await reply(`@${username}, clips can only be created while the stream is live.`);
+            return;
+        }
+
+        let cooldownReserved = false;
+        try {
+            const refreshToken = this.config.twitch_broadcaster_refresh_token;
+            let accessToken = this.broadcasterAccessToken;
+            if (!accessToken && refreshToken) {
+                accessToken = await this.refreshBroadcasterAccessToken();
+            }
+            if (!accessToken) {
+                await reply(`@${username}, broadcaster OAuth credentials are not configured for clips.`);
+                return;
+            }
+
+            const getVideos = (token) => axios.get('https://api.twitch.tv/helix/videos', {
+                params: {
+                    user_id: this.config.twitch_channel_id,
+                    type: 'archive',
+                    first: 20
+                },
+                headers: {
+                    'Client-Id': this.config.twitch_client_id,
+                    Authorization: `Bearer ${token}`
+                }
+            });
+
+            let videosResponse;
+            try {
+                videosResponse = await getVideos(accessToken);
+            } catch (error) {
+                if (error.response?.status !== 401 || !refreshToken) throw error;
+                accessToken = await this.refreshBroadcasterAccessToken();
+                videosResponse = await getVideos(accessToken);
+            }
+
+            const vod = videosResponse.data?.data?.find(video => String(video.stream_id) === String(this.streamId));
+            if (!vod) {
+                await reply(`@${username}, Twitch hasn't made the current stream's VOD available for clipping yet. Try again shortly.`);
+                return;
+            }
+
+            const durationMatch = String(vod.duration || '').match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+            const vodOffset = durationMatch
+                ? (Number(durationMatch[1] || 0) * 3600)
+                    + (Number(durationMatch[2] || 0) * 60)
+                    + Number(durationMatch[3] || 0)
+                : 0;
+            if (vodOffset < 60) {
+                await reply(`@${username}, Twitch needs at least 60 seconds of VOD available before it can create this clip.`);
+                return;
+            }
+
+            const cooldownUntil = this.clipCommandCooldownUntil.get(cooldownKey) || 0;
+            const remainingSeconds = Math.ceil((cooldownUntil - Date.now()) / 1000);
+            if (remainingSeconds > 0) {
+                await reply(`@${username}, please wait ${remainingSeconds}s before creating another clip.`);
+                return;
+            }
+
+            this.clipCommandCooldownUntil.set(cooldownKey, Date.now() + 30000);
+            cooldownReserved = true;
+            const createClip = (token) => axios.post(
+                'https://api.twitch.tv/helix/videos/clips',
+                null,
+                {
+                    params: {
+                        editor_id: this.config.twitch_channel_id,
+                        broadcaster_id: this.config.twitch_channel_id,
+                        vod_id: vod.id,
+                        vod_offset: vodOffset,
+                        duration: 60,
+                        title: `${username} clipped the stream`
+                    },
+                    headers: {
+                        'Client-Id': this.config.twitch_client_id,
+                        Authorization: `Bearer ${token}`
+                    }
+                }
+            );
+
+            let response;
+            try {
+                response = await createClip(accessToken);
+            } catch (error) {
+                if (error.response?.status !== 401 || !refreshToken) throw error;
+                accessToken = await this.refreshBroadcasterAccessToken();
+                response = await createClip(accessToken);
+            }
+
+            const editUrl = response.data?.data?.[0]?.edit_url;
+            if (!editUrl) throw new Error('Twitch did not return a clip edit URL.');
+
+            await reply(`@${username}, Twitch started a 60-second clip. Review it here: ${editUrl}`);
+        } catch (error) {
+            if (cooldownReserved) this.clipCommandCooldownUntil.delete(cooldownKey);
+            const twitchMessage = error.response?.data?.message;
+            console.error('[Twitch] Failed to create clip:', twitchMessage || error.message);
+            await reply(`@${username}, the clip could not be created. Reauthorize the broadcaster with channel:manage:clips and check the Twitch bot logs.`);
+        }
+    }
+
     // Main message handler
     async onMessage(channel, userstate, message, self) {
         if (self || typeof message !== 'string') return;
@@ -994,7 +1119,7 @@ class TwitchBot {
             return;
         }
 
-        if (cmd === 'botcommands') {
+        if (cmd === 'botcommands' || cmd === 'command' || cmd === 'commands') {
             const url = commandDirectory.getPublicUrl();
             await this.say(channel, `All bot prefix commands: ${url}`);
             return;
@@ -1044,6 +1169,11 @@ class TwitchBot {
             return;
         }
 
+        if (cmd === 'clip') {
+            await this.handleClipCommand(channel, userstate);
+            return;
+        }
+
         if (cmd === 'ad' || cmd === 'ads') {
             await this.handleAdCommand(channel, userstate);
             return;
@@ -1070,7 +1200,7 @@ class TwitchBot {
         const isBroadcaster = userstate.badges?.broadcaster === '1'
             || String(userstate.username || '').toLowerCase() === channel.replace(/^#/, '').toLowerCase();
         const isMod = userstate.mod === true || userstate.mod === '1';
-        if ((cmd === 'so' || cmd === 'shoutout') && targetUser && (isBroadcaster || isMod)) {
+        if ((cmd === 'so' || cmd === 'shoutout') && targetUser) {
             try {
                 await this.sendBuiltInShoutout(
                     channel.replace(/^#/, '').toLowerCase(),
@@ -1078,7 +1208,7 @@ class TwitchBot {
                 );
             } catch (error) {
                 console.error(
-                    '[Twitch] Built-in shoutout failed (requires moderator:manage:shoutouts):',
+                    '[Twitch] Built-in shoutout failed:',
                     error.response?.data?.message || error.message
                 );
             }
@@ -1142,26 +1272,43 @@ class TwitchBot {
     }
 
     // Event handlers for special triggers
-    async onUserNotice(msgid, channel, tags) {
-        if (msgid !== 'viewermilestone'
-            || tags?.['msg-param-category'] !== 'watch-streak'
-            || !this.isPrimaryTwitchChannel(channel)
-            || this.isFromAnotherSharedChatChannel(tags)) {
+    async onUserNotice(msgid, channel, tags, message) {
+        if (!this.isPrimaryTwitchChannel(channel) || this.isFromAnotherSharedChatChannel(tags)) {
             return;
         }
 
-        const streak = Number(tags['msg-param-value']);
-        if (!Number.isSafeInteger(streak) || streak < 1) return;
+        // Handle watch streak celebration
+        if (msgid === 'viewermilestone'
+            && tags?.['msg-param-category'] === 'watch-streak') {
+            const streak = Number(tags['msg-param-value']);
+            if (!Number.isSafeInteger(streak) || streak < 1) return;
 
-        const viewerName = tags['display-name'] || tags.login;
-        if (!viewerName) {
-            console.warn('[Twitch] Watch streak notice did not include a viewer name.');
+            const viewerName = tags['display-name'] || tags.login;
+            if (!viewerName) {
+                console.warn('[Twitch] Watch streak notice did not include a viewer name.');
+                return;
+            }
+
+            const viewerMessage = typeof message === 'string' ? message.trim() : '';
+            const announcement = `Congratulations ${viewerName} on reaching a ${streak}-stream Watch Streak! Thanks for watching!`;
+            await this.speakOnStream(
+                viewerMessage ? `${announcement} ${viewerName} says: ${viewerMessage}` : announcement
+            );
             return;
         }
 
-        await this.speakOnStream(
-            `Congratulations ${viewerName} on reaching a ${streak}-stream Watch Streak! Thanks for watching!`
-        );
+        // Handle moderation celebration posts and other user notices
+        // Read any message from the user sent with the notice aloud
+        const viewerName = tags['display-name'] || tags.login || 'a viewer';
+        const viewerMessage = typeof message === 'string' ? message.trim() : '';
+
+        if (!viewerMessage && msgid === 'viewermilestone') {
+            // Skip if no message and it's just a viewermilestone without a custom message
+            return;
+        }
+
+        const announcement = `${viewerName} ${msgid}: ${viewerMessage || 'celebration'}`;
+        await this.speakOnStream(announcement);
     }
 
     async onFollow(channel, username, userstate) {
@@ -1185,19 +1332,29 @@ class TwitchBot {
         return this.sendSubscriptionThankYou(channel, username, userstate, 'subscription');
     }
 
-    async onResubscription(channel, username, _streakMonths, _message, userstate) {
-        return this.sendSubscriptionThankYou(channel, username, userstate, 'resubscription');
+    async onResubscription(channel, username, streakMonths, _message, userstate) {
+        return this.sendSubscriptionThankYou(channel, username, userstate, 'resubscription', streakMonths);
     }
 
-    async sendSubscriptionThankYou(channel, username, userstate, eventType) {
+    async sendSubscriptionThankYou(channel, username, userstate, eventType, streakMonths) {
         try {
-            const template = this.twitchConfig.autoResponse?.subscription || 'Thanks for subscribing, {user}!';
+            const template = this.twitchConfig.autoResponse?.subscription || 'Thank you {username} for subscribing for {monthsDescription}!';
             const displayName = userstate?.['display-name'] || username;
+            const rawMonths = userstate?.['msg-param-cumulative-months']
+                || userstate?.['badge-info']?.subscriber
+                || streakMonths;
+            const parsedMonths = Number.parseInt(rawMonths, 10);
+            const months = Number.isFinite(parsedMonths) && parsedMonths > 0 ? parsedMonths : 1;
+            const monthsDescription = `${months} ${months === 1 ? 'month' : 'months'}`;
             const messageToSend = template
                 .replace(/\$\{user\}/g, displayName)
                 .replace(/\$\{username\}/g, displayName)
+                .replace(/\$\{months\}/g, String(months))
+                .replace(/\$\{monthsDescription\}/g, monthsDescription)
                 .replace(/{user}/g, displayName)
-                .replace(/{username}/g, displayName);
+                .replace(/{username}/g, displayName)
+                .replace(/{months}/g, String(months))
+                .replace(/{monthsDescription}/g, monthsDescription);
             await this.say(channel, messageToSend);
             await this.speakOnStream(messageToSend);
             console.log(`[Twitch Bot] ${eventType} message sent for ${displayName}`);
@@ -1222,6 +1379,10 @@ class TwitchBot {
     }
 
     async onAnonymousSubGift(channel, streakMonths, recipient, methods, userstate) {
+        const key = `${String(channel).toLowerCase()}:an anonymous viewer`;
+        if (this.activeMysteryGiftSubGivers.has(key)) {
+            return;
+        }
         this.queueGiftSubThank(channel, 'An anonymous viewer', 1);
     }
 
@@ -1231,20 +1392,27 @@ class TwitchBot {
             const key = `${String(channel).toLowerCase()}:${String(displayName).toLowerCase()}`;
             this.activeMysteryGiftSubGivers.add(key);
             setTimeout(() => this.activeMysteryGiftSubGivers.delete(key), 5_000);
-            this.queueGiftSubThank(channel, displayName, Number(giftSubCount) || 1);
+            this.queueGiftSubThank(channel, displayName, Number(giftSubCount) || 1, true);
         } catch (err) {
             console.error('[Twitch Bot] Error sending mystery sub gift alert:', err);
         }
     }
 
     async onAnonymousSubMysteryGift(channel, giftSubCount, methods, userstate) {
-        this.queueGiftSubThank(channel, 'An anonymous viewer', Number(giftSubCount) || 1);
+        const key = `${String(channel).toLowerCase()}:an anonymous viewer`;
+        this.activeMysteryGiftSubGivers.add(key);
+        setTimeout(() => this.activeMysteryGiftSubGivers.delete(key), 5_000);
+        this.queueGiftSubThank(channel, 'An anonymous viewer', Number(giftSubCount) || 1, true);
     }
 
-    queueGiftSubThank(channel, displayName, giftSubCount) {
+    queueGiftSubThank(channel, displayName, giftSubCount, authoritative = false) {
         const key = `${String(channel).toLowerCase()}:${String(displayName).toLowerCase()}`;
         const existing = this.pendingGiftSubs.get(key);
-        const count = (existing?.count || 0) + (Number(giftSubCount) || 1);
+        const count = authoritative
+            ? (Number(giftSubCount) || 1)
+            : (existing?.authoritative
+                ? existing.count
+                : (existing?.count || 0) + (Number(giftSubCount) || 1));
 
         if (existing?.timer) {
             clearTimeout(existing.timer);
@@ -1269,7 +1437,11 @@ class TwitchBot {
             await this.speakOnStream(messageToSend);
         }, 1500);
 
-        this.pendingGiftSubs.set(key, { count, timer });
+        this.pendingGiftSubs.set(key, {
+            count,
+            timer,
+            authoritative: Boolean(authoritative || existing?.authoritative)
+        });
     }
 
     async onCheer(channel, userstate, message) {

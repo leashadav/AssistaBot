@@ -4,6 +4,7 @@ const PUBLIC_COMMAND_DIRECTORY_URL = 'https://leashadav.github.io/AssistaBot/com
 const TWITCH_BUILT_INS = [
   { name: 'ad', aliases: ['ads'], description: 'Start a Twitch ad break, when the channel is eligible.' },
   { name: 'botcommands', description: 'Get a link to the built-in bot command directory.' },
+  { name: 'clip', description: 'Request a 60-second clip from the live stream (30-second channel cooldown).' },
   { name: 'pimpmeout', description: 'Add yourself to the automatic shoutout list.' },
   { name: 'song', description: 'Show the song currently playing on YouTube.' },
   { name: 'testvoice', description: 'Test stream voice announcements while live (broadcaster only).' }

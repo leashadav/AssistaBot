@@ -727,6 +727,44 @@ async function processResponse(response, context) {
     })
   ).then(parts => parts.join(''));
 
+  // Placeholder substitution must also run on text returned by urlfetch/urlfetchpick,
+  // otherwise placeholders inside the fetched file remain literal.
+  if (platform === 'twitch') {
+    const displayName = message['display-name'] || message.username;
+    resp = resp
+      .replace(/{user}/g, displayName)
+      .replace(/{username}/g, message.username)
+      .replace(/{displayname}/gi, displayName)
+      .replace(/{touser:([^}]+)}/g, (m, def) => targetUser || def)
+      .replace(/{touser}/g, targetUser || message.username)
+      .replace(/{channel}/g, context.channel)
+      .replace(/{args}/g, args.join(' '))
+      .replace(/\$\(\s*user\s*\)/gi, displayName)
+      .replace(/\$\(\s*username\s*\)/gi, message.username)
+      .replace(/\$\(\s*channel\s*\)/gi, context.channel)
+      .replace(/\$\(\s*args\s*\)/gi, args.join(' '))
+      .replace(/\$\(\s*touser(?:\s+([^)]*))?\s*\)/gi, (m, def) =>
+        targetUser || (def ? def.trim() : message.username));
+  } else {
+    resp = resp
+      .replace(/<@\{id\}>/g, `<@${message.author.id}>`)
+      .replace(/{user}/g, message.author.username)
+      .replace(/{username}/g, message.author.username)
+      .replace(/{tag}/g, message.author.username)
+      .replace(/{id}/g, message.author.id)
+      .replace(/{channel}/g, `#${message.channel.name}`)
+      .replace(/{server}/g, message.guild?.name || '')
+      .replace(/{touser:([^}]+)}/g, (m, def) => targetUser ? targetUser.username : def)
+      .replace(/{touser}/g, targetUser ? targetUser.username : message.author.username)
+      .replace(/{args}/g, args.join(' '))
+      .replace(/\$\(\s*user\s*\)/gi, message.author.username)
+      .replace(/\$\(\s*username\s*\)/gi, message.author.username)
+      .replace(/\$\(\s*channel\s*\)/gi, `#${message.channel.name}`)
+      .replace(/\$\(\s*args\s*\)/gi, args.join(' '))
+      .replace(/\$\(\s*touser(?:\s+([^)]*))?\s*\)/gi, (m, def) =>
+        targetUser ? targetUser.username : (def ? def.trim() : message.author.username));
+  }
+
   return resp;
 }
 
