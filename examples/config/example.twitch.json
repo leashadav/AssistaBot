@@ -5,7 +5,7 @@
   "twitch_channel": [],
   "autoResponse": {
     "follow": "Thanks for the follow, {user}!",
-    "subscription": "Thanks for subscribing, {username}!",
+    "subscription": "Thanks for subscribing for {monthsDescription}, {username}!",
     "subgift": "Thanks {username} for gifting {countDescription}!",
     "cheer": "Thanks {username} for the {bits} bits!",
     "raid": "Thanks for the raid, {user}!"
