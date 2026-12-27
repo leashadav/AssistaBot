@@ -4,7 +4,7 @@ const path = require('path');
 const http = require('http');
 const configLoader = require('./modules/configLoader');
 const branding = configLoader.load('branding');
-const guildSettings = require('./modules/guildSettings');
+const { sendPayPalDonationNotifications } = require('./modules/paypalDonationNotifications');
 const cache = require('./utils/cache');
 const requestBatcher = require('./utils/requestBatcher');
 const { token } = configLoader.config;
@@ -291,31 +291,47 @@ client.once('clientReady', () => {
 
 // Start HTTP server for PayPal donation notifications from the Twitch bot process
 const DISCORD_BOT_PORT = Number(process.env.DISCORD_BOT_PORT) || 3004;
+const DISCORD_READY_WAIT_MS = 60_000;
+
+function waitForDiscordClientReady() {
+  if (client.isReady()) return Promise.resolve(true);
+
+  return new Promise(resolve => {
+    const onReady = () => {
+      clearTimeout(timeout);
+      resolve(true);
+    };
+    const timeout = setTimeout(() => {
+      client.off('clientReady', onReady);
+      resolve(false);
+    }, DISCORD_READY_WAIT_MS);
+    client.once('clientReady', onReady);
+  });
+}
+
 const donationServer = http.createServer((req, res) => {
   if (req.method === 'POST' && req.url === '/api/paypal-donation') {
     let body = '';
     req.on('data', chunk => { body += chunk.toString(); });
     req.on('end', async () => {
       try {
-        JSON.parse(body); // validate payload, contents not used for the generic message
-        // Send a generic thank-you notification to all guilds with a configured PayPal donation channel
-        let configuredGuilds = 0;
-        let guildsNotified = 0;
-        for (const [guildId] of client.guilds.cache) {
-          try {
-            const settings = guildSettings.getSettings(guildId);
-            const channelId = settings.paypalDonationChannelId;
-            if (!channelId) continue;
-            configuredGuilds++;
-            const channel = await client.channels.fetch(channelId);
-            if (!channel?.send) throw new Error('Configured channel is unavailable or cannot send messages.');
-            await channel.send('🎉 Thank you for helping support via PayPal! Your generosity is greatly appreciated.');
-            guildsNotified++;
-          } catch (err) {
-            console.error(`Failed to send PayPal donation notification to guild ${guildId}:`, err.message);
-          }
+        const donationData = JSON.parse(body);
+        if (!await waitForDiscordClientReady()) {
+          res.writeHead(503, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({
+            success: false,
+            code: 'DISCORD_NOT_READY',
+            error: 'Discord bot did not become ready in time to send the PayPal notification.'
+          }));
+          return;
         }
-        const success = guildsNotified > 0;
+
+        const result = await sendPayPalDonationNotifications(client, { donationData });
+        for (const failure of result.failures) {
+          console.error(`Failed to send PayPal donation notification to guild ${failure.guildId}:`, failure.message);
+        }
+
+        const { success, configuredGuilds, guildsNotified } = result;
         res.writeHead(success ? 200 : 503, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
           success,

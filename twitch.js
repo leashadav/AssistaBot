@@ -12,6 +12,11 @@ const configLoader = require('./modules/configLoader');
 
 const twitchConfig = configLoader.twitch || {};
 
+function isLocalRequest(req) {
+    const address = req.socket.remoteAddress;
+    return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
+}
+
 async function shutdown(signal, bot, server) {
     try {
         if (server && typeof server.close === 'function') {
@@ -61,6 +66,70 @@ async function main() {
                     joinedChannels,
                     paypal: bot.paypalMonitor?.getStatus() || null
                 }));
+                return;
+            }
+
+            if (req.method === 'POST' && req.url === '/paypal-check') {
+                if (!isLocalRequest(req)) {
+                    res.writeHead(403, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ success: false, error: 'Local requests only' }));
+                    return;
+                }
+
+                if (!bot.paypalMonitor) {
+                    res.writeHead(503, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ success: false, error: 'PayPal monitor is unavailable.' }));
+                    return;
+                }
+
+                bot.paypalMonitor.checkForNewTransactions().then(result => {
+                    res.writeHead(result.success ? 200 : 503, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify(result));
+                }).catch(error => {
+                    console.error('[Twitch] Manual PayPal check failed:', error.message);
+                    if (!res.headersSent) {
+                        res.writeHead(500, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({ success: false, error: 'Manual PayPal check failed.' }));
+                    }
+                });
+                return;
+            }
+
+            if (req.method === 'POST' && req.url === '/paypal-donation') {
+                if (!isLocalRequest(req)) {
+                    res.writeHead(403, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ success: false, error: 'Local requests only' }));
+                    return;
+                }
+
+                let body = '';
+                let bodyTooLarge = false;
+                req.on('data', chunk => {
+                    if (bodyTooLarge) return;
+                    body += chunk.toString();
+                    bodyTooLarge = Buffer.byteLength(body, 'utf8') > 64 * 1024;
+                });
+                req.on('end', async () => {
+                    if (bodyTooLarge) {
+                        res.writeHead(413, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({ success: false, error: 'PayPal webhook event is too large' }));
+                        return;
+                    }
+
+                    try {
+                        if (!bot.paypalMonitor) {
+                            throw new Error('PayPal monitor is unavailable.');
+                        }
+                        const event = JSON.parse(body);
+                        const result = await bot.paypalMonitor.handleWebhookEvent(event);
+                        res.writeHead(200, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({ success: true, ...result }));
+                    } catch (error) {
+                        const statusCode = error instanceof SyntaxError ? 400 : 503;
+                        res.writeHead(statusCode, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({ success: false, error: error.message }));
+                    }
+                });
                 return;
             }
 
