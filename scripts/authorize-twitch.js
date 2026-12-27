@@ -10,6 +10,7 @@ const roles = {
       'channel:edit:commercial',
       'channel:read:subscriptions',
       'channel:bot',
+      'channel:manage:clips',
       'moderator:manage:shoutouts',
       'moderator:read:followers'
     ],
