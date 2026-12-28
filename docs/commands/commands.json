@@ -110,6 +110,12 @@
       "description": "Shows info about Lithia Vey's belt merch with a Ko-fi link."
     },
     {
+      "name": "blood",
+      "aliases": [],
+      "usage": "!blood",
+      "description": "Blood command."
+    },
+    {
       "name": "botcommands",
       "description": "Get a link to the built-in bot command directory."
     },
