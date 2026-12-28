@@ -9,6 +9,7 @@ const guildSettings = require('../modules/guildSettings');
 const amazonAffiliate = require('../modules/amazonAffiliate');
 const walmartAffiliate = require('../modules/walmartAffiliate');
 const twitchShoutouts = require('../modules/twitchShoutouts');
+const applicationCommand = require('../commands/application');
 const DEBUG = /^(1|true)$/i.test(String(process.env.ASSISTABOT_DEBUG || ''));
 const path = require('path');
 const fs = require('fs');
@@ -177,6 +178,12 @@ module.exports = {
     
     // Don't process commands from bots
     if (message.author.bot) return;
+    try {
+      if (await applicationCommand.handleThreadMessage(message)) return;
+    } catch (error) {
+      console.error('Error copying an application thread message to the staff review channel:', error);
+      return;
+    }
     const content = message.content.trim();
 
     // Check for greetings to the bot

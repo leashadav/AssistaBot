@@ -4,6 +4,14 @@ const DEBUG = /^(1|true)$/i.test(String(process.env.ASSISTABOT_DEBUG || ''));
 module.exports = {
   name: 'messageDelete',
   async execute(message, client) {
+    if (message?.partial && typeof message.fetch === 'function') {
+      try {
+        message = await message.fetch();
+      } catch (error) {
+        if (DEBUG) console.warn('Logger: could not hydrate partial deleted message:', error.message);
+      }
+    }
+
     if (DEBUG) {
       console.info({
         event: 'message_delete',
@@ -13,6 +21,6 @@ module.exports = {
         author: message.author?.id
       });
     }
-    logDelete(message, client);
+    await logDelete(message, client);
   },
 };

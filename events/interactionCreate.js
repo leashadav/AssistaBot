@@ -23,6 +23,7 @@ const bouncerCommand = require('../commands/bouncer');
 const affiliateSettingsPanel = require('../modules/affiliateSettingsPanel');
 const interactiveCommandPanels = require('../modules/interactiveCommandPanels');
 const blocklistManager = require('../modules/blocklistManager');
+const applicationCommand = require('../commands/application');
 const { v4: randomUUID } = require('uuid');
 const fs = require('fs');
 const path = require('path');
@@ -305,6 +306,10 @@ module.exports = {
         }
       }
     } else if (interaction.isButton()) {
+      if (interaction.customId.startsWith('application:')) {
+        return applicationCommand.handleComponent(interaction);
+      }
+
       if (interaction.customId.startsWith('poll:')) {
         return pollCommand.handleInteraction(interaction);
       }
@@ -394,6 +399,10 @@ module.exports = {
       const { handleButtonInteraction } = require('../commands/ticket');
       return handleButtonInteraction(interaction);
     } else if (interaction.isAnySelectMenu()) {
+      if (interaction.customId.startsWith('application:')) {
+        return applicationCommand.handleComponent(interaction);
+      }
+
       if (interaction.customId.startsWith('poll:')) {
         return pollCommand.handleInteraction(interaction);
       }
@@ -439,6 +448,10 @@ module.exports = {
       return handleButtonInteraction(interaction);
       
     } else if (interaction.isModalSubmit()) {
+      if (interaction.customId.startsWith('application:')) {
+        return applicationCommand.handleModal(interaction);
+      }
+
       if (interaction.customId.startsWith('poll:m:')) {
         return pollCommand.handleInteraction(interaction);
       }
