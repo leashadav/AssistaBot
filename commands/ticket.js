@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, ChannelType, PermissionFlagsBits, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, MessageFlags } = require('discord.js');
+const { SlashCommandBuilder, ChannelType, PermissionFlagsBits, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, MessageFlags } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
 
@@ -370,12 +370,36 @@ async function createTicket(interaction, priority = 'medium', topic = null) {
       }
     }
 
+    const now = Date.now();
     guildData.tickets[ticketThread.id] = {
       userId: interaction.user.id,
       priority: priority,
-      createdAt: Date.now(),
+      topic: topic || '',
+      createdAt: now,
+      lastActivityAt: now,
+      inactivityWarningSentAt: null,
+      closedAt: null,
+      deletedAt: null,
+      staffReplies: [],
       number: guildData.counter
     };
+
+    const adminChannelId = guildData.adminChannelId || guildData.logChannelId;
+    if (adminChannelId) {
+      const adminChannel = await interaction.guild.channels.fetch(adminChannelId).catch(() => null);
+      if (adminChannel?.isTextBased() && adminChannel.send) {
+        const ticket = guildData.tickets[ticketThread.id];
+        const adminMsg = await adminChannel.send({
+          embeds: [buildTicketAdminEmbed(ticket, ticketThread.id, interaction.guildId)],
+          components: buildTicketAdminComponents(ticket, ticketThread.id),
+          allowedMentions: { parse: [] }
+        }).catch(() => null);
+        if (adminMsg) {
+          ticket.adminChannelId = adminChannelId;
+          ticket.adminMessageId = adminMsg.id;
+        }
+      }
+    }
     saveTickets(data);
 
     const embed = new EmbedBuilder()
@@ -446,6 +470,199 @@ async function closeTicket(interaction) {
   }
 }
 
+const INACTIVITY_WARNING_MS = 24 * 60 * 60 * 1000;
+const INACTIVITY_DELETE_MS = 24 * 60 * 60 * 1000;
+const INACTIVITY_CHECK_INTERVAL_MS = 15 * 60 * 1000;
+let ticketInactivityTimer = null;
+
+function buildTicketAdminEmbed(ticket, threadId, guildId) {
+  const status = ticket.deletedAt
+    ? 'Deleted (48h inactivity)'
+    : ticket.closedAt
+      ? 'Closed'
+      : 'Open';
+  const embed = new EmbedBuilder()
+    .setTitle(`Ticket #${ticket.number}`)
+    .setColor(ticket.deletedAt ? 0xed4245 : ticket.closedAt ? 0x808080 : 0x5865f2)
+    .setDescription([
+      `User: <@${ticket.userId}>`,
+      `Priority: **${ticket.priority || 'normal'}**`,
+      `Status: **${status}**`,
+      `Created: <t:${Math.floor((ticket.createdAt || Date.now()) / 1000)}:F>`,
+      !ticket.deletedAt && guildId ? `Thread: [Open ticket](https://discord.com/channels/${guildId}/${threadId})` : null
+    ].filter(Boolean).join('\n'));
+
+  if (ticket.topic) {
+    embed.addFields({ name: 'Topic', value: String(ticket.topic).slice(0, 1024) });
+  }
+  if (ticket.staffReplies?.length) {
+    const repliesText = ticket.staffReplies
+      .map(r => `<@${r.userId}>: ${r.message}`)
+      .join('\n');
+    embed.addFields({ name: 'Staff replies', value: repliesText.slice(0, 1024) });
+  }
+  return embed;
+}
+
+function buildTicketAdminComponents(ticket, threadId) {
+  const disabled = Boolean(ticket.deletedAt || ticket.closedAt);
+  return [
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`ticket_reply:${threadId}`)
+        .setLabel('Reply as bot')
+        .setStyle(ButtonStyle.Primary)
+        .setDisabled(disabled)
+    )
+  ];
+}
+
+async function updateTicketAdminMessage(guild, ticket, threadId) {
+  if (!ticket?.adminChannelId || !ticket?.adminMessageId) return;
+  try {
+    const channel = await guild.channels.fetch(ticket.adminChannelId).catch(() => null);
+    const message = await channel?.messages?.fetch(ticket.adminMessageId).catch(() => null);
+    if (!message) return;
+    await message.edit({
+      embeds: [buildTicketAdminEmbed(ticket, threadId, guild.id)],
+      components: buildTicketAdminComponents(ticket, threadId),
+      allowedMentions: { parse: [] }
+    });
+  } catch (error) {
+    console.error('Error updating ticket admin message:', error?.message || error);
+  }
+}
+
+async function handleThreadMessage(message) {
+  if (!message.guild || message.author.bot || !message.channel.isThread?.()) return false;
+  const data = loadTickets();
+  const guildData = data.guilds?.[message.guild.id];
+  const ticket = guildData?.tickets?.[message.channel.id];
+  if (!ticket || ticket.deletedAt) return false;
+
+  ticket.lastActivityAt = Date.now();
+  ticket.inactivityWarningSentAt = null;
+  saveTickets(data);
+  return true;
+}
+
+async function checkInactiveTickets(client) {
+  const data = loadTickets();
+  const now = Date.now();
+  let changed = false;
+
+  for (const [guildId, guildData] of Object.entries(data.guilds || {})) {
+    const guild = await client.guilds.fetch(guildId).catch(() => null);
+    if (!guild) continue;
+    const pingRoleId = guildData.pingRoleId || guildData.staffRoleId || null;
+
+    for (const [threadId, ticket] of Object.entries(guildData.tickets || {})) {
+      if (ticket.deletedAt || ticket.closedAt) continue;
+      const lastActivity = ticket.lastActivityAt || ticket.createdAt || 0;
+      if (!lastActivity) continue;
+
+      if (!ticket.inactivityWarningSentAt && now - lastActivity >= INACTIVITY_WARNING_MS) {
+        const thread = await guild.channels.fetch(threadId).catch(() => null);
+        if (!thread?.isThread()) continue;
+        if (thread.archived) await thread.setArchived(false).catch(() => {});
+        const mentions = [`<@${ticket.userId}>`, pingRoleId ? `<@&${pingRoleId}>` : ''].filter(Boolean).join(' ');
+        await thread.send({
+          content: `${mentions} This ticket has been inactive for 24 hours and will be deleted in 24 hours if no response is made.`,
+          allowedMentions: { users: [ticket.userId], roles: pingRoleId ? [pingRoleId] : [] }
+        }).catch(() => {});
+        ticket.inactivityWarningSentAt = now;
+        changed = true;
+      } else if (
+        ticket.inactivityWarningSentAt &&
+        lastActivity <= ticket.inactivityWarningSentAt &&
+        now - ticket.inactivityWarningSentAt >= INACTIVITY_DELETE_MS
+      ) {
+        const thread = await guild.channels.fetch(threadId).catch(() => null);
+        if (thread?.isThread()) {
+          await thread.delete('Inactive for 48 hours').catch(() => {});
+        }
+        ticket.deletedAt = now;
+        await updateTicketAdminMessage(guild, ticket, threadId);
+        delete guildData.tickets[threadId];
+        changed = true;
+      }
+    }
+  }
+
+  if (changed) saveTickets(data);
+}
+
+function startInactivityMonitor(client) {
+  if (ticketInactivityTimer) return;
+  ticketInactivityTimer = setInterval(() => {
+    checkInactiveTickets(client).catch(error => {
+      console.error('Error checking inactive tickets:', error);
+    });
+  }, INACTIVITY_CHECK_INTERVAL_MS);
+  if (typeof ticketInactivityTimer.unref === 'function') {
+    ticketInactivityTimer.unref();
+  }
+}
+
 // Export handlers for use in main bot file
-module.exports.handleButtonInteraction = handleButtonInteraction;
-module.exports.handleModalInteraction = handleModalInteraction;
+module.exports.handleButtonInteraction = async function(interaction) {
+  if (interaction.customId.startsWith('ticket_reply:')) {
+    const threadId = interaction.customId.split(':')[1];
+    const data = loadTickets();
+    const ticket = data.guilds?.[interaction.guildId]?.tickets?.[threadId];
+    if (!ticket || ticket.deletedAt || ticket.closedAt) {
+      return interaction.reply({ content: 'This ticket is no longer open.', flags: MessageFlags.Ephemeral });
+    }
+    const modal = new ModalBuilder()
+      .setCustomId(`ticket_reply_modal:${threadId}`)
+      .setTitle('Reply to ticket as bot')
+      .addComponents(new ActionRowBuilder().addComponents(
+        new TextInputBuilder()
+          .setCustomId('message')
+          .setLabel('Message to send')
+          .setStyle(TextInputStyle.Paragraph)
+          .setMaxLength(2000)
+          .setRequired(true)
+      ));
+    return interaction.showModal(modal);
+  }
+  return handleButtonInteraction(interaction);
+};
+module.exports.handleModalInteraction = async function(interaction) {
+  if (interaction.customId.startsWith('ticket_reply_modal:')) {
+    const threadId = interaction.customId.split(':')[1];
+    const data = loadTickets();
+    const ticket = data.guilds?.[interaction.guildId]?.tickets?.[threadId];
+    if (!ticket || ticket.deletedAt || ticket.closedAt) {
+      return interaction.reply({ content: 'This ticket is no longer open.', flags: MessageFlags.Ephemeral });
+    }
+    const message = interaction.fields.getTextInputValue('message').trim();
+    if (!message) {
+      return interaction.reply({ content: 'Message cannot be empty.', flags: MessageFlags.Ephemeral });
+    }
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    try {
+      const thread = await interaction.guild.channels.fetch(threadId);
+      if (!thread?.isThread()) throw new Error('The ticket thread could not be found.');
+      if (thread.archived) await thread.setArchived(false);
+      await thread.send({ content: message, allowedMentions: { parse: [] } });
+      ticket.staffReplies = ticket.staffReplies || [];
+      ticket.staffReplies.push({
+        userId: interaction.user.id,
+        message,
+        at: Date.now()
+      });
+      ticket.lastActivityAt = Date.now();
+      ticket.inactivityWarningSentAt = null;
+      saveTickets(data);
+      await updateTicketAdminMessage(interaction.guild, ticket, threadId);
+      return interaction.editReply('Reply sent to the ticket thread.');
+    } catch (error) {
+      return interaction.editReply(`Could not send reply: ${error.message}`);
+    }
+  }
+  return handleModalInteraction(interaction);
+};
+module.exports.handleThreadMessage = handleThreadMessage;
+module.exports.startInactivityMonitor = startInactivityMonitor;
+module.exports.checkInactiveTickets = checkInactiveTickets;

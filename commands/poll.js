@@ -15,6 +15,7 @@ const {
 } = require('discord.js');
 const { v4: randomUUID } = require('uuid');
 const { RadioGroupBuilder } = require('@discordjs/builders');
+const guildSettings = require('../modules/guildSettings');
 const fs = require('fs');
 const path = require('path');
 
@@ -67,7 +68,16 @@ function readPollData() {
   return data;
 }
 
+const ENDED_POLL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
 function writePollData(data) {
+  const now = Date.now();
+  for (const [pollId, poll] of Object.entries(data.polls || {})) {
+    const endedAt = poll.endedAt || poll.endsAt;
+    if (poll.ended && endedAt && now - endedAt >= ENDED_POLL_RETENTION_MS) {
+      delete data.polls[pollId];
+    }
+  }
   fs.writeFileSync(POLLS_FILE, JSON.stringify(data, null, 2));
 }
 
@@ -114,6 +124,24 @@ function getVoteCounts(poll) {
   return counts;
 }
 
+function getPollEmbedColor(guildId) {
+  if (!guildId) return 0xff6600;
+
+  const raw = guildSettings.getSettings(guildId)?.embedColor;
+  if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw <= 0xffffff) {
+    return raw;
+  }
+  if (typeof raw !== 'string') return 0xff6600;
+
+  const normalized = raw.trim().replace(/^(?:#|0x)/i, '');
+  if (/^[0-9a-f]{6}$/i.test(normalized)) return parseInt(normalized, 16);
+
+  const decimal = Number(raw);
+  return Number.isInteger(decimal) && decimal >= 0 && decimal <= 0xffffff
+    ? decimal
+    : 0xff6600;
+}
+
 function splitOptionFields(lines) {
   const fields = [];
   let value = '';
@@ -133,12 +161,16 @@ function splitOptionFields(lines) {
 
 function buildPollEmbed(poll) {
   const counts = getVoteCounts(poll);
-  const options = poll.options.map((option, index) =>
-    `${index + 1}. ${option} — ${counts[index]} ${counts[index] === 1 ? 'vote' : 'votes'}`
-  );
+  const voterCount = Object.keys(poll.votes || {}).length;
+  const options = poll.options.map((option, index) => {
+    const percentage = voterCount
+      ? Math.min(100, Math.round((counts[index] / voterCount) * 100))
+      : 0;
+    return `${index + 1}. ${option} — ${counts[index]} ${counts[index] === 1 ? 'vote' : 'votes'} (${percentage}%)`;
+  });
   const embed = new EmbedBuilder()
     .setTitle(poll.title)
-    .setColor(poll.ended ? 0x808080 : 0x5865f2);
+    .setColor(poll.ended ? 0x808080 : getPollEmbedColor(poll.guildId));
 
   if (poll.description) embed.setDescription(poll.description);
 
@@ -333,16 +365,18 @@ function buildOptionsModal(customId, existingOptionCount, allowSuggestions = nul
     .setCustomId(customId)
     .setTitle('Add poll options');
   const remaining = MAX_OPTIONS - existingOptionCount;
-  const input = new TextInputBuilder()
-    .setCustomId('options')
-    .setStyle(TextInputStyle.Paragraph)
-    .setRequired(true)
-    .setMaxLength(2524)
-    .setPlaceholder(`Enter up to ${remaining} options, one per line`);
-  modal.addComponents(new LabelBuilder()
-    .setLabel(`Poll options (up to ${remaining} more)`)
-    .setDescription('Enter one option per line. A maximum of 25 options is allowed.')
-    .setTextInputComponent(input));
+  const inputCount = Math.min(4, remaining);
+  for (let index = 0; index < inputCount; index++) {
+    const input = new TextInputBuilder()
+      .setCustomId(`option_${index + 1}`)
+      .setStyle(TextInputStyle.Short)
+      .setRequired(false)
+      .setMaxLength(100)
+      .setPlaceholder(`Enter option ${existingOptionCount + index + 1}`);
+    modal.addComponents(new LabelBuilder()
+      .setLabel(`Option ${existingOptionCount + index + 1}`)
+      .setTextInputComponent(input));
+  }
   if (allowSuggestions !== null) {
     const suggestions = new RadioGroupBuilder()
       .setCustomId('allow_suggestions')
@@ -440,10 +474,10 @@ async function updateWizard(interaction, state) {
 }
 
 function collectOptions(interaction) {
-  const value = interaction.fields.getTextInputValue('options');
-  return value
-    .split(/\r?\n/)
-    .map(option => option.trim())
+  return Array.from({ length: 4 }, (_, index) => {
+    const field = interaction.fields.fields.get(`option_${index + 1}`);
+    return field?.value.trim() || '';
+  })
     .filter(Boolean);
 }
 
