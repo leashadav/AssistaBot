@@ -86,17 +86,21 @@ class ConfigLoader {
     for (const [configPath, variable] of Object.entries(mappings || {})) {
       const segments = configPath.split('.');
       let target = config;
-      for (const segment of segments.slice(0, -1)) {
-        target = target?.[Array.isArray(target) ? Number(segment) : segment];
+      for (let index = 0; index < segments.length - 1; index++) {
+        const segment = segments[index];
         if (target === undefined || target === null) break;
+        const key = Array.isArray(target) ? Number(segment) : segment;
+        if (target[key] === undefined || target[key] === null) {
+          target[key] = /^\d+$/.test(segments[index + 1]) ? [] : {};
+        }
+        target = target[key];
       }
 
-      if (target !== undefined && target !== null) {
-        const key = segments[segments.length - 1];
-        target[Array.isArray(target) ? Number(key) : key] = process.env[variable] === undefined
-          ? ''
-          : process.env[variable];
-      }
+      if (target === undefined || target === null) continue;
+      const key = segments[segments.length - 1];
+      target[Array.isArray(target) ? Number(key) : key] = process.env[variable] === undefined
+        ? ''
+        : process.env[variable];
     }
   }
 

@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 
 const GIVEAWAYS_FILE = path.join(__dirname, '..', 'data', 'giveaways.json');
+const ENDED_GIVEAWAY_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 class GiveawayManager {
   constructor() {
@@ -15,12 +16,19 @@ class GiveawayManager {
       try {
         const data = this.loadGiveaways();
         const now = Date.now();
+        let changed = false;
         
         for (const [messageId, giveaway] of Object.entries(data.giveaways)) {
           if (!giveaway.ended && now >= giveaway.endTime) {
             const { endGiveaway } = require('../commands/giveaway');
             await endGiveaway(client, messageId, giveaway);
+          } else if (giveaway.ended && giveaway.endTime && now - giveaway.endTime >= ENDED_GIVEAWAY_RETENTION_MS) {
+            delete data.giveaways[messageId];
+            changed = true;
           }
+        }
+        if (changed) {
+          fs.writeFileSync(GIVEAWAYS_FILE, JSON.stringify(data, null, 2));
         }
       } catch (error) {
         console.error('Error checking giveaways:', error?.message || 'Unknown error');

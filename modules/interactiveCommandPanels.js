@@ -456,8 +456,7 @@ async function beginAction(session, actionPath, interaction) {
   session.editDefaults = null;
   const action = getAction(session);
   if (!action.options.length) {
-    if (action.name === 'panel' && action.path.length === 1) return runAction(session, interaction);
-    return interaction.update(buildReviewPanel(session));
+    return runAction(session, interaction);
   }
   return showField(session, interaction);
 }
@@ -699,7 +698,7 @@ async function openCommand(interaction, command, source, client) {
   session.timeout = setTimeout(() => sessions.delete(session.id), SESSION_TTL);
   session.timeout.unref?.();
   sessions.set(session.id, session);
-  if (panelAction && !panelAction.options.length) {
+  if (command.autoRunPanelAction !== false && panelAction && !panelAction.options.length) {
     return beginAction(session, panelAction.path.join('/'), interaction);
   }
   return interaction.reply({ ...buildActionPicker(session), flags: MessageFlags.Ephemeral });

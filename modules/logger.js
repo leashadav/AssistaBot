@@ -1,4 +1,5 @@
 const { EmbedBuilder, AuditLogEvent, Routes } = require('discord.js');
+const axios = require('axios');
 
 // Load config for optional embed defaults (author/footer/name)
 const configLoader = require('./configLoader');
@@ -122,6 +123,7 @@ async function logDelete(message, client) {
   if (DEBUG) console.info({ event: 'logger_logDelete', message: message.id, author: message.author.id, channel: message.channel?.id, guild: message.guild?.id });
 
   let deleterText = 'Unknown';
+  let auditLogsChecked = false;
 
   // If the message is in a guild, try to fetch audit logs to determine who deleted it
   if (message.guild && message.guild.fetchAuditLogs) {
@@ -130,6 +132,7 @@ async function logDelete(message, client) {
       await new Promise(resolve => setTimeout(resolve, 500));
       
       const fetchedLogs = await message.guild.fetchAuditLogs({ limit: 10, type: AuditLogEvent.MessageDelete });
+      auditLogsChecked = true;
       const channelId = message.channelId || message.channel?.id;
       const now = Date.now();
       const deletionLog = fetchedLogs.entries.find(entry => {
@@ -149,23 +152,59 @@ async function logDelete(message, client) {
     }
   }
 
+  if (deleterText === 'Unknown') {
+    deleterText = auditLogsChecked
+      ? `Poster (likely self-deleted; no audit-log entry) — ${message.author.displayName} (${message.author.id})`
+      : `Poster (self-delete possible; audit logs unavailable) — ${message.author.displayName} (${message.author.id})`;
+  }
+
   let attachmentText = '';
   const imageUrls = [];
+  const downloadedFiles = [];
+  const downloadedImages = new Map();
   const addImageUrl = (url) => {
     if (typeof url === 'string' && url.trim() && !imageUrls.includes(url)) {
       imageUrls.push(url);
     }
   };
+  const isImageAttachment = (attachment) =>
+    attachment?.contentType?.startsWith('image/') ||
+    /\.(png|jpe?g|gif|webp|avif)$/i.test(attachment?.name || '');
 
   if (message.attachments && message.attachments.size > 0) {
-    const urls = message.attachments.map(a => a.url).join('\n');
-    attachmentText = `**Attachments**: ${urls}`;
-    
-    for (const attachment of message.attachments.values()) {
-      if (attachment?.contentType?.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif)$/i.test(attachment?.name || '')) {
+    const attachmentNames = [];
+
+    for (const [index, attachment] of [...message.attachments.values()].entries()) {
+      const name = attachment?.name || `attachment-${index + 1}`;
+      const safeName = name.replace(/[^a-z0-9_.-]/gi, '_') || `attachment-${index + 1}`;
+      attachmentNames.push(safeName);
+
+      if (isImageAttachment(attachment)) {
         addImageUrl(attachment.url);
       }
+
+      if (attachment?.url) {
+        try {
+          const response = await axios.get(attachment.url, {
+            responseType: 'arraybuffer',
+            timeout: 15000,
+            maxContentLength: 8 * 1024 * 1024,
+            maxBodyLength: 8 * 1024 * 1024,
+          });
+          downloadedFiles.push({
+            attachment: Buffer.from(response.data),
+            name: safeName,
+          });
+          if (isImageAttachment(attachment)) {
+            downloadedImages.set(attachment.url, safeName);
+          }
+        } catch (error) {
+          if (DEBUG) console.warn(`Logger: could not download deleted attachment "${name}":`, error.message);
+        }
+      }
     }
+
+    attachmentText = `**Attachments**: ${attachmentNames.join(', ')}`;
   }
 
   if (Array.isArray(message.embeds) || message.embeds?.values) {
@@ -190,20 +229,32 @@ async function logDelete(message, client) {
   
   if (message.guild) {
     const embed = createLogEmbed('A Message Was Deleted', content, 0xff6600, null, `Deleted by: ${deleterText}`);
-    
+
+    const previewEmbeds = [embed];
     if (imageUrls.length > 0) {
-      embed.setImage(imageUrls[0]);
+      const firstUrl = imageUrls[0];
+      const firstName = downloadedImages.get(firstUrl);
+      embed.setImage(firstName ? `attachment://${firstName}` : firstUrl);
+
+      for (const imageUrl of imageUrls.slice(1, 9)) {
+        const name = downloadedImages.get(imageUrl);
+        previewEmbeds.push(
+          new EmbedBuilder()
+            .setColor(0xff6600)
+            .setImage(name ? `attachment://${name}` : imageUrl)
+        );
+      }
     }
-    
+
     const channelId = guildSettings.getLogChannel(message.guild.id, 'messageDelete');
     if (channelId) {
       try {
         const channel = client.channels.cache.get(channelId) || await client.channels.fetch(channelId);
         if (channel?.send) {
-          const payload = { embeds: [embed] };
-          
-          if (imageUrls.length > 1) {
-            payload.files = imageUrls.slice(1).map(url => ({ attachment: url }));
+          const payload = { embeds: previewEmbeds };
+
+          if (downloadedFiles.length > 0) {
+            payload.files = downloadedFiles.slice(0, 10);
           }
           
           await channel.send(payload);
