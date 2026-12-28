@@ -209,6 +209,8 @@ process.on('message', (msg) => {
 process.on('disconnect', () => shutdown('DISCONNECT'));
 
 client.once('clientReady', () => {
+  require('./commands/application').startInactivityMonitor(client);
+  require('./commands/ticket').startInactivityMonitor(client);
   // Start giveaway manager
   const giveawayManager = require('./modules/giveawayManager');
   giveawayManager.start(client);
