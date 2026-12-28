@@ -1,3 +1,42 @@
+# Dec 28, 2026
+
+### Application System (`commands/application.js`)
+- **Ephemeral Control Panels:** `/application` (`panel`, `setup`, `manage`) now replies ephemerally so menus are only accessible to the user who ran the command and can be used in any channel without posting settings publicly.
+- **Discord Max Limits:** Enforced Discord maximum character limits across modals, embeds, select menus, thread names (100), and audit reasons (512).
+- **Question Types & Editing:** Questions support **Text input** (up to 4,000 characters) and **Yes / No** radio selection (`RadioGroupBuilder`), with an **Edit a question** option in **Manage**.
+- **Guild-Wide Setup vs. Per-Application Manage:** **Setup** configures guild-wide `Application Manager Roles`, `Application Reviewer Roles`, `Application Ping Roles`, `Applicant panel channel`, and `Private staff review channel`; **Manage** configures per-application roles (`Configure application roles`) and **Repost pending applications**.
+- **Staff Review & Private Threads:** Added **Reply as bot** on staff review cards, chronological **Transcript** timeline (with `(via bot)` tags) embedded directly in the staff review card, optional decision reasons, applicant-only thread embeds (hiding reviewer identity and internal replies), 24h inactivity warning + 48h auto-deletion, and 24h auto-pruning of decided submissions.
+
+### Ticket System (`commands/ticket.js`)
+- Added **Reply as bot** button and modal on the ticket admin channel embed.
+- Added 24-hour inactivity warning (pings ticket user + configured ping/staff role) and 48-hour auto-deletion of inactive ticket threads, updating the admin embed and clearing deleted tickets from `data/tickets.json`.
+
+### Data & Cleanup (`modules/giveawayManager.js`, `commands/poll.js`)
+- Automatically prune ended giveaways and ended polls older than 7 days from `data/giveaways.json` and `data/polls.json`.
+
+# Dec 27, 2026
+
+### Twitch subscription and gift handling
+- Subscription thank-you messages now report how long a viewer has been subscribed.
+- Subscription duration supports `{months}` and `{monthsDescription}` template placeholders.
+- Bulk sub-gift events now use Twitch's gift count as the authoritative count instead of
+  counting individual gift notices as additional gifts.
+- Added protection against anonymous and named mystery-gift notices being counted twice.
+
+### Project licensing
+- Replaced the mixed GPL placeholder and GPL text with the AssistaBot custom license.
+- Updated package and lockfile license metadata to `LicenseRef-AssistaBot`.
+
+### Project-wide feature review
+- Verified the documentation against the current project, including Discord giveaways,
+  tickets, birthdays, moderation, welcome/goodbye messages, invite tracking,
+  affiliate-link processing, polls, stream schedules, self-roles, and booster alerts.
+- Confirmed the current Twitch integration includes chat timers, shoutouts, greetings,
+  follow/subscription/cheer/raid alerts, ad and clip commands, song lookup, PayPal
+  donation notifications, and optional overlay/integrated chat support.
+- Confirmed stream monitoring and alert support for Twitch, YouTube, TikTok, Rumble,
+  presence-based notifications, and Discord role assignment.
+
 # Dec 5, 2026
 
 ### Twitch clip command

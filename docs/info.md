@@ -20,9 +20,21 @@
 ### 🎫 Ticket System
 - **Private Thread Tickets**: Create support tickets as private threads
 - **Interactive Panels**: Create a ticket panel with a custom title, description, button label, emoji, and style; users choose a priority and can provide a topic
+- **Admin Channel & Bot Replies**: Posts ticket tracking embeds to the configured admin/log channel with a **Reply as bot** button so staff can reply anonymously
+- **Inactivity Auto-Cleanup**: Pings the ticket user and configured staff/ping role after 24 hours of inactivity, deletes the thread after 48 hours, updates the admin embed, and clears deleted tickets from `tickets.json`
 - **Ticket Controls**: Close tickets and add or remove participants
 - **Transcript Generation**: Generate a text transcript and receive it as an attachment
 - **Priority Levels**: Low, Medium, High, and Urgent
+
+### 📝 Application System
+- **Multiple Application Types**: Create and manage as many named application forms as needed; each type has its own questions, eligibility rules, and decision roles
+- **Ephemeral Guild-Wide Setup**: `/application setup` opens a private ephemeral menu to configure `Application Manager Roles`, `Application Reviewer Roles`, `Application Ping Roles`, `Applicant panel channel`, and `Private staff review channel` once for all types
+- **In-Discord Forms**: Configure up to five questions per type (**Text input** up to 4,000 characters or **Yes / No** radio selection), edit existing questions, and publish a button panel; applicants answer in a Discord modal
+- **Eligibility & Role Actions**: Configure per-type allowed/blocked roles, type-specific reviewers, and roles to add/remove on approval or decline from **Manage**
+- **Staff Review & Private Threads**: Submissions create a private thread (linked in the confirmation) and post a review card in the staff review channel; staff can **Approve**, **Decline** (optional reason), **Open/Close/Delete thread**, or **Reply as bot**
+- **Inline Transcript & Auto-Cleanup**: Thread messages and bot replies sync into a chronological **Transcript** field on the staff review embed; inactive threads warn at 24h and auto-delete at 48h, and decided submissions are pruned after 24h
+- **Excel Export**: Export submissions and decisions from all types together as an `.xlsx` workbook with `/application export`
+- **Menus**: Run `/application` to open the persistent main panel, then use its Setup, Manage, and Export buttons. Setup and Manage include a Back button to return to the main panel. The panel must be opened in a private staff text channel where `@everyone` cannot view it. Publish applicant Apply panels to a channel applicants can access.
 
 ### 🎂 Birthday Management
 - **Birthday Tracking**: Users can add or remove their birthdays; administrators can manage birthdays for others
@@ -37,9 +49,18 @@
 - **Automatic Shoutouts**: Manage the shoutout list, clear cooldowns, reset a stream session, and send configured shoutouts with cooldown protection
 - **Built-In Chat Commands**: Includes `!ad`, `!clip`, `!song`, `!greetignore`, `!pimpmeout`, `!testvoice`, and `!botcommands`
 - **Greetings and Stream Events**: Chat greetings, follow/subscription/cheer/raid handlers, and optional stream voice announcements
+- **Subscription Duration Messages**: Subscription thank-you messages can display a viewer's cumulative subscription time with `{months}` or `{monthsDescription}` placeholders
+- **Accurate Sub-Gift Counts**: Bulk gift events use Twitch's reported gift count as the authoritative count and avoid double-counting individual or mystery-gift notices
 - **60-Second Clips**: Anyone in the primary channel can request a clip from the current stream VOD; requires broadcaster `channel:manage:clips` authorization and an available VOD
 - **Current Song Lookup**: `!song` reports the current track when a signed YouTube song update is configured and fresh
 - **Overlay and Integrated Chat**: The alert server provides WebSocket donation/speech alerts and a chat overlay. Optional integrated chat can relay Twitch, YouTube live chat, and Kick webhook messages; it is disabled unless `ASSISTABOT_INTEGRATED_CHAT_ENABLED=true`
+
+## 📜 License
+
+- AssistaBot is free for personal and commercial use.
+- Users may modify or adapt it for their own projects.
+- Redistribution and selling AssistaBot or derivative works are not permitted.
+- Copyright, authorship, and project attribution links must be retained.
 
 ### 🛡️ Moderation Tools
 - **Message Purging**: Interactively select and delete messages (requires the appropriate Discord permissions)
@@ -59,7 +80,7 @@
 - **Brain Role**: Track daily `!brain` scores and optionally assign a role and post an announcement for the current leader
 - **Booster Announcements**: Configure messages and images for new boosts and tracked boost renewals, including personal boost counts
 - **Affiliate Link Processing**: Enable Amazon and Walmart product-link processing per server; product details can be shown in embeds, with interactive settings and cache controls
-- **PayPal Donation Alerts**: While the primary Twitch channel is live, monitor PayPal transactions and forward new-donation alerts to configured Discord channels, Twitch chat, and connected overlays; an optional local sound can also be played
+- **PayPal Donation Alerts**: Monitor PayPal transactions while the Twitch bot is running; forward donations to configured Discord channels, and send Twitch chat/overlay alerts when the stream is live
 
 ### 📊 Utility Commands
 - **Server Info**: Display server statistics and information
@@ -87,6 +108,7 @@ requirement to grant every permission to every installation.
 - **Manage Messages** - Required for message purging and some management commands
 - **Create/Manage Threads** - Create and manage private ticket threads
 - **Manage Roles** - Assign configured stream, birthday, or self-assignable roles; keep the bot's role above managed roles
+- **Manage Server** - Configure application access roles and per-type review settings; Application Manager Roles can manage application types and Application Reviewer Roles can review applications
 
 ### Advanced Permissions
 - **Administrator** - Required to use `/setup` and for some administrative configuration commands

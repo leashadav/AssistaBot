@@ -8,6 +8,10 @@
       "description": "Start a Twitch ad break, when the channel is eligible."
     },
     {
+      "name": "clip",
+      "description": "Request a 60-second clip from the live stream (30-second channel cooldown)."
+    },
+    {
       "name": "pimpmeout",
       "description": "Add yourself to the automatic shoutout list."
     },
