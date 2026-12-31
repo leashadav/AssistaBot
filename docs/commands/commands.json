@@ -12,6 +12,18 @@
       "description": "Request a 60-second clip from the live stream (30-second channel cooldown)."
     },
     {
+      "name": "game",
+      "aliases": [],
+      "usage": "!game",
+      "description": "Show the current game or category being played on the Twitch channel."
+    },
+    {
+      "name": "greetignore",
+      "aliases": [],
+      "usage": "!greetignore <add|remove> <username>",
+      "description": "Add or remove a Twitch user from the automatic greeting ignore list."
+    },
+    {
       "name": "pimpmeout",
       "description": "Add yourself to the automatic shoutout list."
     },
@@ -88,6 +100,14 @@
       "description": "Get a random piece of advice."
     },
     {
+      "name": "affirmation",
+      "aliases": [
+        "affirmations"
+      ],
+      "usage": "!affirmation",
+      "description": "Run the !affirmation command."
+    },
+    {
       "name": "bagel",
       "aliases": [],
       "description": "Throws a random bagel at another user."
@@ -150,6 +170,12 @@
       "name": "collab",
       "aliases": [],
       "description": "Shows today's collab streamers (Deyphid & Yun) with links."
+    },
+    {
+      "name": "compliment",
+      "aliases": [],
+      "usage": "!compliment",
+      "description": "Run the !compliment command."
     },
     {
       "name": "cuddle",
@@ -237,11 +263,28 @@
       "description": "Checks how long a user has followed a Twitch channel."
     },
     {
+      "name": "fortune",
+      "aliases": [
+        "fortunes",
+        "fortuneteller"
+      ],
+      "usage": "!fortune",
+      "description": "Run the !fortune command."
+    },
+    {
       "name": "gift",
       "aliases": [
         "wishlist"
       ],
       "description": "Shows wishlist and gift links (Throne, Amazon, Walmart, Steam, PO Box)."
+    },
+    {
+      "name": "haint",
+      "aliases": [
+        "vodsource"
+      ],
+      "usage": "!haint",
+      "description": "Run the !haint command."
     },
     {
       "name": "headpat",
@@ -339,6 +382,25 @@
       "description": "Rolls a standard 6-sided die."
     },
     {
+      "name": "rules",
+      "aliases": [
+        "rule",
+        "chatrules",
+        "communityrules",
+        "guidelines",
+        "conduct",
+        "safespace"
+      ],
+      "usage": "!rules",
+      "description": "Run the !rules command."
+    },
+    {
+      "name": "schedule",
+      "aliases": [],
+      "usage": "!schedule",
+      "description": "Run the !schedule command."
+    },
+    {
       "name": "shot",
       "aliases": [
         "shots"
@@ -404,6 +466,15 @@
       "description": "Posts the Twitter/X profile link."
     },
     {
+      "name": "unlurk",
+      "aliases": [
+        "unlurking",
+        "unlurks"
+      ],
+      "usage": "!unlurk",
+      "description": "Run the !unlurk command."
+    },
+    {
       "name": "uno",
       "aliases": [
         "unoraptormon"
@@ -414,6 +485,14 @@
       "name": "uptime",
       "aliases": [],
       "description": "Shows how long the Twitch stream has been live."
+    },
+    {
+      "name": "wouldyourather",
+      "aliases": [
+        "wyr"
+      ],
+      "usage": "!wouldyourather",
+      "description": "Run the !wouldyourather command."
     },
     {
       "name": "youtube",
